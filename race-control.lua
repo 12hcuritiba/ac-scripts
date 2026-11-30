@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V374 - 2026.11.28'
+local RC_VERSION = 'V375 - 2026.11.30'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1355,6 +1355,7 @@ sessionPart('state', state, function()
     dsqFlagPutBack = SESSION_NONE, code80 = SESSION_NONE, code80Ended = false, hold = SESSION_NONE, pit = { done = false, missed = false },
     redFlag = SESSION_NONE, restart = SESSION_NONE, lights = SESSION_NONE, redTow = SESSION_NONE, redFuelOk = false, redCommitted = SESSION_NONE,
     pitPaid = SESSION_NONE, menuFreeUntil = SESSION_NONE,
+    timeEarly = SESSION_NONE, timeDiff = SESSION_NONE,
   }
 end, { 'onJumped', 'ui', 'chat', 'swap', 'list', 'tow', 'sessionParts', 'kmrAdmin', 'dsqOn', 'formationStart', 'formationAbort', 'formationPitHeld', 'formationRestartGreen', 'directionAnswer', 'outDirty' })
 sessionPart('list', state.list, function()
@@ -1461,7 +1462,7 @@ end
 local function queueChat(msg)
   if config.announce then queueCommand(msg) end
 end
-local function serverTimeMs() return sim.currentSessionTime or 0 end
+local function serverTimeMs() return (sim.currentSessionTime or 0) + (state.timeDiff or 0) end
 local CarRead = {}
 CarRead.staffLogged = {}
 CarRead.staffIndex = nil
@@ -2580,6 +2581,9 @@ do
         if plan and src.now then planApply((plan:gsub('\\u003b', ';'):gsub('\\/', '/'))) end
         local clk = tostring(res.body or ''):match('"clk":"([^"]*)"')
         if clk and src.now and B.clockRead then B.clockRead(clk) end
+        local clkRead = tonumber(tostring(res.body or ''):match('"clkRead":(%-?%d+)'))
+        local clkStart = tonumber(tostring(res.body or ''):match('"clkStart":(%-?%d+)'))
+        if clkRead and clkStart and src.now and Record.sameSession(src.key, Record.key()) and B.clockTime then B.clockTime(clkRead, clkStart) end
         if askRr or askName or askPush then
           local okJ, data = pcall(JSON.parse, tostring(res.body or ''))
           if not okJ or type(data) ~= 'table' then data = {} end
@@ -3676,6 +3680,7 @@ do
         pt = { 'penalidade em dinheiro', 'penalidade de pontos', 'pontos de penalidade', 'dinheiro de penalidade' } },
       lapInvalid = { en = { 'laptime invalidated' }, pt = { 'tempo de volta invalidado' } },
       boundary = { en = { 'track boundary' } },
+      pitEntry = { en = { 'pit entry line' } },
     },
     areas = {
       { 'limits', en = { 'laptime invalidated', 'do not improve your laptime' },
@@ -3893,7 +3898,7 @@ do
   B.clockOut = function()
     local ss = ac.getSession(Session.index)
     local ab = Clock.abortOf and Clock.abortOf()
-    return string.format(',"now":%d', math.floor(serverTimeMs())) .. ((Clock.lightsMs and not Clock.greenMs) and string.format(',"go":%d', Clock.lightsMs) or '')
+    return string.format(',"now":%d', math.floor(CarRead.num(sim.currentSessionTime))) .. ((Clock.lightsMs and not Clock.greenMs) and string.format(',"go":%d', Clock.lightsMs) or '')
       .. ((Clock.validAt and not Clock.validMs) and string.format(',"vs":%d', Clock.validAt) or '')
       .. ((Clock.stopAt and Clock.stopAt ~= Clock.stopMs) and string.format(',"rs":%d', Clock.stopAt) or '')
       .. (ss and string.format(',"dur":%d,"xl":%d', math.floor(math.max(ss.durationMinutes or 0, 0) * 60000), (Clock.extraLapOn and Clock.extraLapOn(ss)) and 1 or 0) or '')
@@ -3901,6 +3906,10 @@ do
       .. ((ab and Clock.abortEnd == ab) and string.format(',"ae":%d', ab) or '')
   end
   B.clockAsk = function() return Clock.text end
+  B.clockTime = function(read, start)
+    if state.timeEarly == nil or read < state.timeEarly then state.timeEarly = read end
+    state.timeDiff = state.timeEarly - start
+  end
 end
 local TrackList = {}
 sessionPart('trackList', TrackList, function()
@@ -5351,7 +5360,7 @@ ac.onChatMessage(function(message, senderCarIndex)
   if server then Connection.chat(message) end
   if server and hasAny(low, DICT.kmr.lapInvalid) then
     ac.log('race-control: lap invalidated by the KMR (track limits): cut lap')
-    Lap.mark('cut', 'track limits cut', false)
+    Lap.mark('cut', 'track limits cut', hasAny(low, DICT.kmr.pitEntry))
   end
   if message:sub(1, #TEXTS.rcPrefix) ~= TEXTS.rcPrefix and (hasAny(low, DICT.kmr.driveThrough)
       or hasAny(low, DICT.kmr.penalty)) then
@@ -25304,7 +25313,7 @@ do
     Session.waitSince = Session.waitSince or state.ui.clock
     local index, gen = Session.index, Session.gen
     local body = string.format('{"server":"%s:%s","index":%d,"type":%d,"now":%d%s%s}', tostring(ac.getServerIP() or ''), tostring(ac.getServerPortTCP() or ''), index,
-      CarRead.num(sim.raceSessionType), math.floor(serverTimeMs()), Session.leaving and string.format(',"leaving":%d', Session.leaving) or '',
+      CarRead.num(sim.raceSessionType), math.floor(CarRead.num(sim.currentSessionTime)), Session.leaving and string.format(',"leaving":%d', Session.leaving) or '',
       Session.confirm and ',"confirm":1' or '')
     WebQueue.request('POST', config.baseUrl .. '/v1/session', { ['Content-Type'] = 'application/json' }, body, function(err, res)
       if gen ~= Session.gen then return end
