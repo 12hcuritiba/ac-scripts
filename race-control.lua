@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V375 - 2026.11.30'
+local RC_VERSION = 'V376 - 2026.11.30'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -314,9 +314,9 @@ local TEXTS = {
   swapTimes = 'Elapsed %s / Total %s',
   code80 = 'CODE 80 - no penalty can be served until the green flag',
   holdTitle = 'HOLD',
-  hold = 'Hold %s - %s',
+  hold = 'Hold %s (%s)',
   holdTwoDT = 'Two pending drive-throughs',
-  holdTwoDTLong = 'Two pending drive-throughs (pit lane speeding expired on track)',
+  holdTwoDTLong = 'Two pending drive-throughs - pit lane speeding expired on track',
   towReason = 'Back to pits',
   qualiEndTow = 'tow', qualiEndHold = 'Qualifying ended - %s',
   qualiEndNotice = 'Qualifying ended (%s) - your best valid lap counts',
@@ -698,6 +698,7 @@ local TEXTS = {
   wxProb = '%d%%',
   plusExtraLap = ' + extra lap', flagLastLapExtra = 'LAST LAP (EXTRA LAP)', flagLastLapOver = 'LAST LAP (TIME OVER)',
   lapsShort = '%d L', lapTag = { cut = 'invalid', pit = 'pit', best = 'best' },
+  durHM = '%dh%dm', durH = '%dh', durM = '%dm', durCut = ' (-%s)', pitClosedMsg = 'Pit closed - opens in %s',
   wxSky = { clear = 'Clear', few = 'Few clouds', scattered = 'Scattered clouds', broken = 'Broken clouds', overcast = 'Overcast', thunder = 'Thunderstorm' },
   wxPrecip = { lightDrizzle = 'light drizzle', drizzle = 'drizzle', lightRain = 'light rain', rain = 'rain', heavyRain = 'heavy rain', violentRain = 'violent rain', lightSnow = 'light snow', snow = 'snow', heavySnow = 'heavy snow', lightSleet = 'light sleet', sleet = 'sleet', heavySleet = 'heavy sleet', hail = 'hail' },
   compass = { 'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW' },
@@ -3864,6 +3865,37 @@ do
     local z = Clock.zeroMs(s)
     return z ~= nil and serverTimeMs() >= z
   end
+  function Clock.timeEndMs(s)
+    s = s or ac.getSession(Session.index)
+    if not s or (s.durationMinutes or 0) <= 0 then return nil end
+    return serverTimeMs() - CarRead.num(sim.currentSessionTime) + s.durationMinutes * 60000
+  end
+  function Clock.realMs()
+    local s = ac.getSession(Session.index)
+    local total = s and Clock.ms('total', s)
+    local endAt = s and Clock.timeEndMs(s)
+    if not total or total <= 0 or not endAt then return nil end
+    local real = math.ceil((Clock.ms(nil, s) + endAt - serverTimeMs()) / 60000) * 60000
+    return real < total and real or nil
+  end
+  function Clock.opensMs()
+    local closed = (config.pit.closedSeconds[sim.raceSessionType] or 0) * 1000
+    if Session.beforeStart() then return closed + math.max(CarRead.num(sim.timeToSessionStart), -CarRead.num(sim.currentSessionTime), 0) end
+    return math.max(closed - Clock.ms('raw'), 0)
+  end
+  function Clock.durText(ms)
+    local m = math.floor((ms or 0) / 60000 + 0.5)
+    local h, mm = math.floor(m / 60), m % 60
+    if h > 0 and mm > 0 then return string.format(TEXTS.durHM, h, mm) end
+    if h > 0 then return string.format(TEXTS.durH, h) end
+    return string.format(TEXTS.durM, mm)
+  end
+  function Clock.realCut()
+    local real = Clock.realMs()
+    if not real then return '' end
+    local cut = math.floor(Clock.ms('total') / 60000 + 0.5) * 60000 - real
+    return cut > 0 and string.format(TEXTS.durCut, Clock.durText(cut)) or ''
+  end
   function Clock.startValid(ms)
     if not Clock.validAt then Clock.validAt = math.floor(ms) end
   end
@@ -3942,8 +3974,9 @@ do
         TrackList.frozenMs / 1000))
     end
   end
-  function TrackList.frozenNowMs()
-    return TrackList.frozenMs + (TrackList.frozenSince and math.max(serverTimeMs() - TrackList.frozenSince, 0) or 0)
+  function TrackList.frozenNowMs(at)
+    at = at or serverTimeMs()
+    return TrackList.frozenMs + (TrackList.frozenSince and math.max(at - TrackList.frozenSince, 0) or 0)
   end
   function TrackList.changed()
     TrackList.since = serverTimeMs()
@@ -7552,11 +7585,27 @@ do
   end
   function PitStops.window() return windowOf(config.swapWindowStart, config.swapWindowEnd) end
   function PitStops.stopWindow() return windowOf(config.pitWindowStart, config.pitWindowEnd) end
+  function PitStops.stopAt()
+    if sim.raceSessionType ~= ac.SessionType.Race then return nil end
+    local over = (tonumber(config.raceOverTime) or 0) * 1000
+    local te = Clock.timeEndMs()
+    if te and not (Clock.endMs and Clock.endMs < te + over) then return te + over end
+    return Clock.endMs and Clock.endMs + over or nil
+  end
   function PitStops.windowTime()
     local from = Clock.since()
     if not from then return 0 end
     if from == 0 then return Clock.ms('raw') - TrackList.frozenNowMs() end
-    return serverTimeMs() - from - TrackList.frozenNowMs()
+    local now = serverTimeMs()
+    local stop = PitStops.stopAt()
+    if stop and now > stop then now = stop end
+    return now - from - TrackList.frozenNowMs(now)
+  end
+  local function windowAfterEnd(s)
+    local te = Clock.timeEndMs() or Clock.endMs
+    local from = Clock.since()
+    if not s or not te or not from or from == 0 then return false end
+    return s >= te - from - TrackList.frozenNowMs(math.min(serverTimeMs(), te))
   end
   function PitStops.windowOpen()
     local s, e = PitStops.window()
@@ -7695,13 +7744,13 @@ do
     if PitStops.endChecked or sim.raceSessionType ~= ac.SessionType.Race or not car.isRaceFinished or CarRead.isStaff(0) then return end
     PitStops.endChecked = true
     local req = config.swapRequiredNow() or 0
-    if config.swapOn() and req > 0 and SwapRecord.validNow() < req then
+    if config.swapOn() and req > 0 and SwapRecord.validNow() < req and not windowAfterEnd(PitStops.window()) then
       local why = string.format(TEXTS.swapsMissingDsq, SwapRecord.validNow(), req)
       ac.log('race-control: driver swaps missing at the end of the race: ' .. why)
       Rules.keyPenalty(config.swapMissing, 'SWM', why, { final = true })
     end
     local stopsReq = config.stopsRequired()
-    if config.pitStopsEnabled and stopsReq > 0 then
+    if config.pitStopsEnabled and stopsReq > 0 and not windowAfterEnd(PitStops.stopWindow()) then
       if not PitStops.stopWindow() then
         local invalid = math.min(math.max(stopsReq - PitRecord.valid, 0), math.max(PitRecord.stops - PitRecord.valid, 0))
         for _ = 1, invalid do Rules.keyPenalty(config.pitWindowInvalid, 'PWI', nil, { final = true }) end
@@ -7834,7 +7883,7 @@ do
     local req = config.stopsRequired()
     if ss and config.pitStopsEnabled and req > 0 and not Session.beforeStart() and not CarRead.isStaff(0)
         and not state.pit.stopDone and not state.pit.stopMissed
-        and PitStops.windowTime() > se and not PitStops.stopNeutral(car) then
+        and PitStops.windowTime() > se and not PitStops.stopNeutral(car) and not windowAfterEnd(ss) then
       state.pit.stopMissed = true
       Record.save('stopwindow', 2, 'missed')
       local missing = math.max(req - PitRecord.valid, 0)
@@ -7848,7 +7897,7 @@ do
     end
     local s, e = PitStops.window()
     if not s or not config.swapOn() or Session.beforeStart() or state.pit.done or state.pit.missed or CarRead.isStaff(0)
-      or PitStops.windowTime() <= e then
+      or PitStops.windowTime() <= e or windowAfterEnd(s) then
       return
     end
     if inPit and PitStops.passInWindow then return end
@@ -11481,7 +11530,7 @@ do
     for i = 0, (sim.sessionsCount or 0) - 1 do
       local ss = ac.getSession(i)
       if ss and ss.type == ac.SessionType.Race and CarRead.num(ss.durationMinutes) > 0 then
-        local total = Clock.ms('total', ss)
+        local total = (i == Session.index and Clock.realMs()) or Clock.ms('total', ss)
         return total and total / 60000 or nil
       end
     end
@@ -12120,6 +12169,7 @@ function Panel.message()
   local pit = Panel.cellPit()
   if pit and pit.neutral then return TEXTS.pitNeutralMsg, 'yellow' end
   if pit and pit.color == 'yellow' then return TEXTS.pitOpenMsg, 'yellow' end
+  if sim.raceSessionType ~= ac.SessionType.Race and isPitClosed() then return string.format(TEXTS.pitClosedMsg, mmss(Clock.opensMs() / 1000)), 'red' end
   return nil
 end
 function Panel.frameColor()
@@ -15783,7 +15833,7 @@ float4 main(PS_IN pin) {
     for i = 0, (sim.sessionsCount or 0) - 1 do
       local ss = ac.getSession(i)
       if ss then
-        local total = ss.durationMinutes and ss.durationMinutes > 0 and hms(Clock.ms('total', ss))
+        local total = ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('total', ss)) .. (i == Session.index and Clock.realCut() or ''))
           or (ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
         local now = i == sim.currentSessionIndex
         local xl = Flags.extraLapOn(ss)
@@ -16065,7 +16115,7 @@ float4 main(PS_IN pin) {
       drawSeparator(p1, p2, y + (SEP / 2 - 2) * s, s)
       y = y + SEP * s
     end
-    local total = session and session.durationMinutes > 0 and hms(Clock.ms('total', session))
+    local total = session and session.durationMinutes > 0 and (Clock.durText(Clock.ms('total', session)) .. Clock.realCut())
       or (session and session.laps > 0 and string.format(TEXTS.lapsShort, session.laps)) or nil
     line(TEXTS.scrClock, string.format('%02d:%02d:%02d', CarRead.num(sim.timeHours), CarRead.num(sim.timeMinutes), CarRead.num(sim.timeSeconds)))
     line(TEXTS.scrTime, hms(Clock.ms()) .. (total and (' / ' .. total) or ''))
@@ -18062,7 +18112,7 @@ float4 main(PS_IN pin) {
         return string.format('%s %d/%d', H.laps, math.max((lead and lead.laps or 0) - 1, 0), ss.laps)
       end
       local tot = Clock.ms('total', ss)
-      return H.time .. ' ' .. hms(Clock.ms()) .. (tot and (' / ' .. hms(tot)) or '')
+      return H.time .. ' ' .. hms(Clock.ms()) .. (tot and (' / ' .. Clock.durText(tot) .. Clock.realCut()) or '')
     end
     local function sessionLine()
       local T = TEXTS.bc
@@ -18074,7 +18124,7 @@ float4 main(PS_IN pin) {
       local cls = place ~= 'ALL' and (' · ' .. (classStyle(place))) or ''
       local lead = RaceTable.rows and RaceTable.rows[1]
       local lapTxt = type == ac.SessionType.Race and lead and lead.laps and lead.laps > 0 and (' · ' .. string.format(T.lap, lead.laps + 1)) or ''
-      local total = ss and ss.durationMinutes and ss.durationMinutes > 0 and hms(Clock.ms('total', ss)) or (ss and ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
+      local total = ss and ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('total', ss)) .. Clock.realCut()) or (ss and ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
       return name .. cls .. lapTxt, hms(Clock.ms()), total, name, total .. (Flags.extraLapOn(ss) and T.extraLap or '')
     end
     local function nextLine()
@@ -18793,11 +18843,7 @@ float4 main(PS_IN pin) {
     function CR.preOpen()
       return sim.raceSessionType ~= ac.SessionType.Race and isPitClosed()
     end
-    function CR.opensMs()
-      local closed = (config.pit.closedSeconds[sim.raceSessionType] or 0) * 1000
-      if Session.beforeStart() then return closed + math.max(CarRead.num(sim.timeToSessionStart), -CarRead.num(sim.currentSessionTime), 0) end
-      return math.max(closed - Clock.ms('raw'), 0)
-    end
+    function CR.opensMs() return Clock.opensMs() end
     function CR.opensText()
       local s = math.floor(CR.opensMs() / 1000 + 0.999)
       if s >= 3600 then return string.format('%d:%02d:%02d', math.floor(s / 3600), math.floor(s / 60) % 60, s % 60) end
