@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V377 - 2026.12.01'
+local RC_VERSION = 'V378 - 2026.12.01'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -398,7 +398,7 @@ local TEXTS = {
   scrWindow = 'PIT WINDOW', scrStintLine = 'STINT', scrTyres = 'Tyres', scrPending = 'Pending',
   scrOpt = 'Opt.', scrCarBest = 'Car best', scrStintN = 'STINT %d - %s', scrStintInfo = '%d laps - %s',
   scrStintMin = ' / min %d', scrDriveTotal = 'race %s', scrBestAvg = 'Best %s - avg %s', scrDeltaButton = 'Δ',
-  scrDeltaRefs = { best = 'BEST', session = 'SESS', optimal = 'OPT', alltime = 'ALL' }, scrDeltaSectors = 'SECTORS',
+  scrDeltaRefs = { best = 'BEST', session = 'SESS', optimal = 'OPT', alltime = 'ALL', class = 'CLS' }, scrDeltaSectors = 'SECTORS',
   cmWatch = 'WATCH ON BOARD', cmMine = 'MY CAR', cmNoWatch = 'watch on board: off on this server (roles watch:1)',
   scrGaps = 'GAPS', scrObligations = 'OBLIGATIONS', scrTrack = 'Track', scrKmr = 'KMR points',
   exitTitle = 'RACE RESTART', exitLine1 = 'Pit exit in single file - restart order',
@@ -542,7 +542,7 @@ local TEXTS = {
   rep = { all = 'ALL', me = 'Me', types = { 'Practice', 'Qualifying', 'Race' }, driver = 'Driver', car = 'Car', track = 'Track', type = 'Type', lap = 'Lap',
     pages = { search = 'SESSIONS', session = 'DRIVERS', laps = 'LAPS', lap = 'LAP' }, mark = 'MARK REF', ref = 'REF', lapS = 'L', lapK = 'LAP', play = 'PLAY', pause = 'PAUSE', start = 'START',
     hdrDate = 'DATE', hdrType = 'TYPE', hdrDrivers = 'DRV', hdrLaps = 'LAPS', hdrBest = 'BEST', hdrTime = 'TIME', hdrValid = 'V', hdrPit = 'PIT', hdrFuel = 'FUEL',
-    hdrTyre = 'TYRE', hdrTel = 'TEL', bestSess = 'Best of the session', bestAll = 'Best of all times', bestServer = 'Best of the server', idealSess = 'Ideal of the session',
+    hdrTyre = 'TYRE', hdrTel = 'TEL', bestSess = 'Best of the session', bestAll = 'Personal record in the car', bestCar = 'Car record', bestClass = 'Class record', idealSess = 'Ideal of the session',
     stint = 'STINT', nLaps = '%d laps', ideal = 'Ideal', best = 'Best', hdrLife = 'TYRES %', hdrStop = 'STOP', hdrCuts = 'CUTS', hdrCrash = 'COLL.',
     legend = { 'V valid lap · PIT, P through the pit lane · FUEL litres · TYRE compound · TYRES % life: FL FR RL RR', 'STOP stop at the pits · CUTS track cuts · COLL. collisions · PEN. penalty · TEL, T telemetry · M marks the reference' },
     penName = { SG = 'Stop & go', DSQ = 'Disqualified' }, hdrPen = 'PEN.',
@@ -2814,11 +2814,10 @@ do
         W.busy = false
         if err or not res or tonumber(res.status) ~= 200 then return end
         W.done = true
-        local ms, s = tostring(res.body or ''):match('^OK|(%d+)|([%d/]*)')
+        local ms, s, cms, cs = tostring(res.body or ''):match('^OK|(%d+)|([%d/]*)|?(%d*)|?([%d/]*)')
         if not ms then W.value = nil return end
-        local sec = {}
-        for v in s:gmatch("%d+") do sec[#sec + 1] = tonumber(v) end
-        W.value = { ms = tonumber(ms), s = sec }
+        local function secs(t) local o = {} for v in t:gmatch("%d+") do o[#o + 1] = tonumber(v) end return o end
+        W.value = { ms = tonumber(ms), s = secs(s), cls = tonumber(cms) and { ms = tonumber(cms), s = secs(cs) } or nil }
       end)
   end
   local SERVER_RETRY = 20
@@ -11674,7 +11673,7 @@ do
     end
   end
 end
-Delta = { REFS = { 'best', 'session', 'optimal', 'alltime' } }
+Delta = { REFS = { 'best', 'session', 'optimal', 'alltime', 'class' } }
 do
   local num = CarRead.num
   local function lapOf(ms, s0)
@@ -11708,22 +11707,26 @@ do
     end
     return lapOf(t, ob.s)
   end
-  local allTime, baseMs = nil, nil
-  function Delta.allTimeBest()
-    if not RecordSync.base.best.done then return nil end
-    local b = RecordSync.base.best.value
-    if b and b.ms ~= baseMs then
-      baseMs = b.ms
-      local s0 = {}
-      for k, v in ipairs(b.s or {}) do s0[k - 1] = v end
-      local l = lapOf(b.ms, s0)
-      if l and (not allTime or l.ms < allTime.ms) then allTime = l end
+  local function record(pick)
+    local kept, baseMs = nil, nil
+    return function()
+      if not RecordSync.base.best.done then return nil end
+      local b = pick(RecordSync.base.best.value)
+      if b and b.ms ~= baseMs then
+        baseMs = b.ms
+        local s0 = {}
+        for k, v in ipairs(b.s or {}) do s0[k - 1] = v end
+        local l = lapOf(b.ms, s0)
+        if l and (not kept or l.ms < kept.ms) then kept = l end
+      end
+      local own = Delta.ownBest()
+      if own and (not kept or own.ms < kept.ms) then kept = own end
+      return kept
     end
-    local own = Delta.ownBest()
-    if own and (not allTime or own.ms < allTime.ms) then allTime = own end
-    return allTime
   end
-  local BY = { best = Delta.ownBest, session = Delta.sessionBest, optimal = Delta.ownOptimal, alltime = Delta.allTimeBest }
+  Delta.allTimeBest = record(function(v) return v end)
+  Delta.classBest = record(function(v) return v and v.cls end)
+  local BY = { best = Delta.ownBest, session = Delta.sessionBest, optimal = Delta.ownOptimal, alltime = Delta.allTimeBest, class = Delta.classBest }
   function Delta.ref(name)
     local f = BY[name]
     return f and f() or nil
@@ -14661,7 +14664,7 @@ local drawRaceScreens = (function()
   local ORANGE = rgbm(1, 0.54, 0.11, 1)
   local ROW = 13
   local FS = 10
-  local PLACE = { relative = { 1554, 380, 348 }, laptime = { 1612, 640, 260 }, delta = { 860, 880, 230 },
+  local PLACE = { relative = { 1554, 380, 348 }, laptime = { 1612, 640, 260 }, delta = { 860, 880, 264 },
     race = { 48, 110, 300 }, laps = { 48, 420, 370 }, standings = { 745, 560, 532 }, event = { 770, 200, 380 },
     weather = { 48, 620, 300 }, map = { 1572, 110, 300 }, telemetry = { 48, 890, 616 }, share = { 1300, 30, 250 }, cockpit = { 1300, 110, 260 }, perf = { 1300, 400, 130 }, replay = { 1300, 640, 250 },
     calc = { 380, 110, 380 } }
@@ -14930,7 +14933,7 @@ local drawRaceScreens = (function()
     Drag.icons('laptime', p1, p2, s)
   end
   local DELTA_REFS = Delta.REFS
-  local function refOn(r) return r ~= 'alltime' or Delta.ref('alltime') ~= nil end
+  local function refOn(r) return (r ~= 'alltime' and r ~= 'class') or Delta.ref(r) ~= nil end
   local deltaRef = tostring(ac.storage['rc.deltaRef'] or '')
   if not TEXTS.scrDeltaRefs[deltaRef] then deltaRef = 'best' end
   local function setDeltaRef(r) deltaRef = r; ac.storage['rc.deltaRef'] = r end
@@ -16947,7 +16950,7 @@ float4 main(PS_IN pin) {
         P.sts = Stint.list(P.laps, function(a, b) return a.st ~= b.st end)
         P.cb, P.db, P.cl, P.dl = cb, db, cl, P.bst.ms > 0 and P.bst.ms or nil
       end)
-      RecordSync.base.reportGet('best', { track = d.track, car = d.car, session = P.sess, steam = d.steam_id }, function(b) P.best = b end)
+      RecordSync.base.reportGet('best', { track = d.track, car = d.car, session = P.sess, steam = d.steam_id, cls = '1' }, function(b) P.best = b end)
     end
     local function lapGet(id)
       if not id or P.L[id] then return end
@@ -16996,7 +16999,7 @@ float4 main(PS_IN pin) {
         for _, d in ipairs(P.drivers or {}) do out[#out + 1] = { drv = d } end
         return out
       elseif P.page == 'laps' then
-        local out = { { best = 'ideal' }, { best = 'session' }, { best = 'mine' }, { best = 'allTime' } }
+        local out = { { best = 'ideal' }, { best = 'session' }, { best = 'mine' }, { best = 'allTime' }, { best = 'cls' } }
         for k = #(P.sts or {}), 1, -1 do
           local t = P.sts[k]
           out[#out + 1] = { stint = t }
@@ -17142,7 +17145,7 @@ float4 main(PS_IN pin) {
       if P.page == 'search' and not P.sessions and not P.busy and not P.err then search() end
       local list = items()
       P.sel = math.max(1, math.min(P.sel, math.max(#list, 1)))
-      local fixed = P.page == 'search' and #FILTERS or P.page == 'laps' and 4 or 0
+      local fixed = P.page == 'search' and #FILTERS or P.page == 'laps' and 5 or 0
       local head = P.page == 'laps' and 4 or 0
       local leg = P.page == 'laps' and 2 or 0
       local rows = hu and math.max(LIST, math.floor((hu - 28) / ROW) - (fixed + head + leg + 3)) or LIST
@@ -17231,10 +17234,19 @@ float4 main(PS_IN pin) {
         y = y + 8 * s
         local function codeT(ms) return ms and secColor(Lap.codeOf(ms, P.cl, P.dl, true)) or nil end
         local function codeS(v, q) return v and secColor(Lap.codeOf(v, P.cb and P.cb[q], P.db and P.db[q], true)) or nil end
-        local bst, M = P.bst, { ideal = H.idealSess, session = H.bestSess, mine = H.bestAll, allTime = H.bestServer }
-        for i, k in ipairs({ 'ideal', 'session', 'mine', 'allTime' }) do
+        local bst, M = P.bst, { ideal = H.idealSess, session = H.bestSess, mine = H.bestAll, allTime = H.bestCar, cls = H.bestClass }
+        for i, k in ipairs({ 'ideal', 'session', 'mine', 'allTime', 'cls' }) do
           local b = P.best and P.best[k]
-          local c = { { M[k], 14, COLOR_DIM, false, FONT_TEXT } }
+          local label = M[k]
+          if k == 'cls' and b then
+            local car = (b.carName ~= nil and b.carName ~= '') and b.carName or tostring(b.car or '')
+            local room = (220 - 14 - 6) * s - textWidth(lapTime(tonumber(b.ms)), FONT_MONO, FS * s) - textWidth(label .. ' ()', FONT_TEXT, FS * s)
+            local fit = car
+            while fit:find(' ') and textWidth(fit, FONT_TEXT, FS * s) > room do fit = fit:gsub('%s+%S+$', '') end
+            fit = fit ~= '' and fitText(fit, FONT_TEXT, FS * s, room, '.') or ''
+            if fit ~= '' then label = label .. ' (' .. fit .. ')' end
+          end
+          local c = { { label, 14, COLOR_DIM, false, FONT_TEXT } }
           local id
           if k == 'ideal' or k == 'session' then
             local ms = bst and (k == 'ideal' and Stint.ideal(bst) or k == 'session' and bst.ms > 0 and bst.ms) or nil
@@ -17248,7 +17260,7 @@ float4 main(PS_IN pin) {
             local q = 0
             c[2] = { b and lapTime(tonumber(b.ms)) or '-', 220, COLOR_TITLE, true }
             for v in tostring(b and b.sectors or ''):gmatch('[^/,;%s]+') do q = q + 1 if q <= 3 then c[q + 2] = { secs(tonumber(v)), 220 + q * 58, COLOR_TITLE, true } end end
-            c[#c + 1] = { k == 'allTime' and b and tostring(b.driver or '') or '', 408, COLOR_DIM }
+            c[#c + 1] = { (k == 'allTime' or k == 'cls') and b and tostring(b.driver or '') or '', 408, COLOR_DIM }
             c[#c + 1] = { b and when(b.at) or '-', 502, COLOR_DIM }
             id = b and b.id or nil
           end
@@ -19644,13 +19656,14 @@ float4 main(PS_IN pin) {
     end
     function CR.lapsAsk()
       local asks = { { key = '*', car = '*' } }
-      for c, ms in pairs(RaceTable.classModels()) do asks[#asks + 1] = { key = c, car = table.concat(ms, ',') } end
+      for c, ms in pairs(RaceTable.classModels()) do asks[#asks + 1] = { key = c, car = ms[1], cls = '1' } end
       local L = { want = #asks, got = 0, by = {} }
       CR.laps = L
       for _, a in ipairs(asks) do
-        RecordSync.base.reportGet('best', { track = RecordSync.base.trackKey(), car = a.car }, function(b)
+        RecordSync.base.reportGet('best', { track = RecordSync.base.trackKey(), car = a.car, cls = a.cls }, function(b)
           L.got = L.got + 1
-          if b and type(b.allTime) == 'table' and (tonumber(b.allTime.ms) or 0) > 0 then L.by[a.key] = b.allTime end
+          local r = b and (a.cls and b.cls or b.allTime)
+          if type(r) == 'table' and (tonumber(r.ms) or 0) > 0 then L.by[a.key] = r end
         end)
       end
     end
