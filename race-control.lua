@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V376 - 2026.11.30'
+local RC_VERSION = 'V377 - 2026.12.01'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -694,7 +694,7 @@ local TEXTS = {
   flagChequeredLine = 'Session finished',
   relPit = '  PIT',
   hdr = { pos = 'P', classPos = 'CL', driver = 'DRIVER', class = 'CLASS', laps = 'LAPS', gap = 'GAP', int = 'INT', best = 'BEST', pit = 'PIT',
-    sr = 'SR', pts = 'PTS', time = 'TIME', sky = 'SKY', air = 'AIR', track = 'TRACK', hum = 'HUM.', avg = 'AVG', lap = 'LAP', delta = 'DELTA', precip = 'PRECIP.', stop = 'STP', pen = 'PEN' },
+    sr = 'SR', pts = 'PTS', time = 'TIME', sky = 'SKY', air = 'AIR', track = 'TRACK', hum = 'HUM.', avg = 'AVG', lap = 'LAP', delta = 'DELTA', precip = 'PRECIP.', stop = 'STP', pen = 'PEN', swap = 'SWP' },
   wxProb = '%d%%',
   plusExtraLap = ' + extra lap', flagLastLapExtra = 'LAST LAP (EXTRA LAP)', flagLastLapOver = 'LAST LAP (TIME OVER)',
   lapsShort = '%d L', lapTag = { cut = 'invalid', pit = 'pit', best = 'best' },
@@ -3837,7 +3837,9 @@ do
     if not s then return 0 end
     local closed = (config.pit.closedSeconds[s.type] or 0) * 1000
     local stop = (s.type == ac.SessionType.Race and sim.raceSessionType == ac.SessionType.Race and Clock.stopMs) or 0
-    local total = s.durationMinutes > 0 and math.max(s.durationMinutes * 60000 - closed - stop, 0) or nil
+    local net = s.durationMinutes > 0 and math.max(s.durationMinutes * 60000 - closed, 0) or nil
+    local total = net and math.max(net - stop, 0) or nil
+    if kind == 'net' then return net end
     if kind == 'total' then return total end
     if kind == 'raw' then return s.durationMinutes > 0 and s.durationMinutes * 60000 - sim.sessionTimeLeft or sim.time - s.startTime end
     if not Session.ready or Session.beforeStart() then return 0 end
@@ -3865,18 +3867,13 @@ do
     local z = Clock.zeroMs(s)
     return z ~= nil and serverTimeMs() >= z
   end
-  function Clock.timeEndMs(s)
-    s = s or ac.getSession(Session.index)
-    if not s or (s.durationMinutes or 0) <= 0 then return nil end
-    return serverTimeMs() - CarRead.num(sim.currentSessionTime) + s.durationMinutes * 60000
-  end
   function Clock.realMs()
     local s = ac.getSession(Session.index)
+    local net = s and Clock.ms('net', s)
     local total = s and Clock.ms('total', s)
-    local endAt = s and Clock.timeEndMs(s)
-    if not total or total <= 0 or not endAt then return nil end
-    local real = math.ceil((Clock.ms(nil, s) + endAt - serverTimeMs()) / 60000) * 60000
-    return real < total and real or nil
+    if not net or net <= 0 or not total then return nil end
+    local real = math.ceil(total / 60000) * 60000
+    return real < net and real or nil
   end
   function Clock.opensMs()
     local closed = (config.pit.closedSeconds[sim.raceSessionType] or 0) * 1000
@@ -3893,7 +3890,7 @@ do
   function Clock.realCut()
     local real = Clock.realMs()
     if not real then return '' end
-    local cut = math.floor(Clock.ms('total') / 60000 + 0.5) * 60000 - real
+    local cut = math.floor(Clock.ms('net') / 60000 + 0.5) * 60000 - real
     return cut > 0 and string.format(TEXTS.durCut, Clock.durText(cut)) or ''
   end
   function Clock.startValid(ms)
@@ -3903,9 +3900,15 @@ do
     if not Clock.lightsMs then Clock.lightsMs = math.floor(ms) end
     Clock.startValid(ms)
   end
-  function Clock.redOff(ms)
-    if Clock.greenMs or (Clock.stopAt and Clock.stopAt >= ms) then return end
-    Clock.stopAt = math.floor(ms)
+  function Clock.late()
+    local s = ac.getSession(Session.index)
+    if not s or s.type ~= ac.SessionType.Race or sim.raceSessionType ~= ac.SessionType.Race then return end
+    if not Session.ready or Session.beforeStart() then return end
+    local left = CarRead.num(sim.sessionTimeLeft)
+    local net = Clock.ms('net', s)
+    if not net or left <= 0 then return end
+    local late = math.floor(net - left - Clock.ms(nil, s))
+    if late > 0 and late > (Clock.stopAt or 0) then Clock.stopAt = late end
   end
   B.clockRead = function(text)
     text = tostring(text or '')
@@ -3928,6 +3931,7 @@ do
     end
   end
   B.clockOut = function()
+    Clock.late()
     local ss = ac.getSession(Session.index)
     local ab = Clock.abortOf and Clock.abortOf()
     return string.format(',"now":%d', math.floor(CarRead.num(sim.currentSessionTime))) .. ((Clock.lightsMs and not Clock.greenMs) and string.format(',"go":%d', Clock.lightsMs) or '')
@@ -7587,10 +7591,7 @@ do
   function PitStops.stopWindow() return windowOf(config.pitWindowStart, config.pitWindowEnd) end
   function PitStops.stopAt()
     if sim.raceSessionType ~= ac.SessionType.Race then return nil end
-    local over = (tonumber(config.raceOverTime) or 0) * 1000
-    local te = Clock.timeEndMs()
-    if te and not (Clock.endMs and Clock.endMs < te + over) then return te + over end
-    return Clock.endMs and Clock.endMs + over or nil
+    return Session.readAt
   end
   function PitStops.windowTime()
     local from = Clock.since()
@@ -7602,7 +7603,7 @@ do
     return now - from - TrackList.frozenNowMs(now)
   end
   local function windowAfterEnd(s)
-    local te = Clock.timeEndMs() or Clock.endMs
+    local te = Clock.zeroMs() or Clock.endMs
     local from = Clock.since()
     if not s or not te or not from or from == 0 then return false end
     return s >= te - from - TrackList.frozenNowMs(math.min(serverTimeMs(), te))
@@ -9831,7 +9832,6 @@ do
       ac.log('race-control: DSQ, not in the pits at the restart after the red flag')
       carDsq(1, TEXTS.redFlagNoPitDsq)
     end
-    if Flags.redWasUp and not up then Clock.redOff(serverTimeMs()) end
     if up ~= Flags.redWasUp then state.redFuelOk = false end
     if up and not Flags.redWasUp then
       Flags.redSince, Flags.redReceived = state.ui.clock, false
@@ -11767,10 +11767,13 @@ do
     if not ref or not cur then return nil end
     return (cur - Delta.refAt(ref, num(car.splinePosition))) / 1000
   end
+  local openRef = nil
   function Delta.sectors(ref)
     local out = {}
+    local held = Lap.heldSectors()
+    if held then ref = openRef or ref else openRef = ref end
     if not ref then return out end
-    for k, v in pairs(Lap.heldSectors() or Lap.currentSectors()) do
+    for k, v in pairs(held or Lap.currentSectors()) do
       local r = ref.s[k + 1]
       if v > 0 and r and r > 0 then out[k] = (v - r) / 1000 end
     end
@@ -14817,14 +14820,16 @@ local drawRaceScreens = (function()
     for i, r in ipairs(list) do if r.index == 0 then mine = i end end
     local first = math.max(1, math.min(mine - 4, #list - 9))
     local last = math.min(#list, first + 9)
-    local p1, p2, y = frame('standings', w, h, s, last - first + 2, TEXTS.scrStandings, nil)
+    local result = Session.readAt ~= nil
+    local xSr, xPts = result and 510 or 478, result and 546 or 514
+    local p1, p2, y = frame('standings', w, h, s, last - first + 2, TEXTS.scrStandings, nil, result and 564 or nil)
     local cx = chips('standings', p1, p2, s)
     drawTextRight(Broadcast.standingsRight(), FONT_MONO, 11 * s, cx - 8 * s, p1.y + 5 * s, COLOR_TITLE)
     local H = TEXTS.hdr
     row(p1, y, s, { { H.pos, 32, COLOR_AXIS, true }, { H.classPos, 52, COLOR_AXIS, true }, { '#', 58, COLOR_AXIS },
       { H.driver, 88, COLOR_AXIS }, { H.class, 214, COLOR_AXIS }, { H.laps, 270, COLOR_AXIS, true },
       { H.gap, 316, COLOR_AXIS, true }, { H.int, 362, COLOR_AXIS, true }, { H.best, 420, COLOR_AXIS, true },
-      { H.pit, 446, COLOR_AXIS, true }, { H.sr, 478, COLOR_AXIS, true }, { H.pts, 514, COLOR_AXIS, true } })
+      { H.pit, 446, COLOR_AXIS, true }, { result and H.swap or '', 478, COLOR_AXIS, true }, { H.sr, xSr, COLOR_AXIS, true }, { H.pts, xPts, COLOR_AXIS, true } })
     y = y + ROW * s
     local leader = list[1]
     local sessionBest = Lap.sessionBest()
@@ -14859,9 +14864,9 @@ local drawRaceScreens = (function()
         { r.class or '', 214, COLOR_OFF }, { tostring(r.laps), 270, col, true }, { gapTo(r, leader, true), 316, col, true },
         { gapTo(r, list[i - 1]), 362, col, true },
         { lapTime(r.best), 420, (r.best > 0 and r.best == sessionBest) and PURPLE or col, true },
-        { tostring(r.stops or 0), 446, col, true },
-        { (function() local _, sr = kmrOf(r); return sr and Audit.num(sr) or '-' end)(), 478, col, true },
-        { (function() local pts = kmrOf(r); return pts and tostring(pts) or '-' end)(), 514, col, true },
+        { tostring(r.stops or 0), 446, col, true }, { result and tostring(Broadcast.swapsOf(r.slot)) or '', 478, col, true },
+        { (function() local _, sr = kmrOf(r); return sr and Audit.num(sr) or '-' end)(), xSr, col, true },
+        { (function() local pts = kmrOf(r); return pts and tostring(pts) or '-' end)(), xPts, col, true },
       })
       if seal then
         local x2, y1 = p1.x + 208 * s, y + (ROW * s - seal.h) / 2
@@ -15833,7 +15838,7 @@ float4 main(PS_IN pin) {
     for i = 0, (sim.sessionsCount or 0) - 1 do
       local ss = ac.getSession(i)
       if ss then
-        local total = ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('total', ss)) .. (i == Session.index and Clock.realCut() or ''))
+        local total = ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('net', ss)) .. (i == Session.index and Clock.realCut() or ''))
           or (ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
         local now = i == sim.currentSessionIndex
         local xl = Flags.extraLapOn(ss)
@@ -16115,7 +16120,7 @@ float4 main(PS_IN pin) {
       drawSeparator(p1, p2, y + (SEP / 2 - 2) * s, s)
       y = y + SEP * s
     end
-    local total = session and session.durationMinutes > 0 and (Clock.durText(Clock.ms('total', session)) .. Clock.realCut())
+    local total = session and session.durationMinutes > 0 and (Clock.durText(Clock.ms('net', session)) .. Clock.realCut())
       or (session and session.laps > 0 and string.format(TEXTS.lapsShort, session.laps)) or nil
     line(TEXTS.scrClock, string.format('%02d:%02d:%02d', CarRead.num(sim.timeHours), CarRead.num(sim.timeMinutes), CarRead.num(sim.timeSeconds)))
     line(TEXTS.scrTime, hms(Clock.ms()) .. (total and (' / ' .. total) or ''))
@@ -18111,7 +18116,7 @@ float4 main(PS_IN pin) {
         local lead = RaceTable.rows and RaceTable.rows[1]
         return string.format('%s %d/%d', H.laps, math.max((lead and lead.laps or 0) - 1, 0), ss.laps)
       end
-      local tot = Clock.ms('total', ss)
+      local tot = Clock.ms('net', ss)
       return H.time .. ' ' .. hms(Clock.ms()) .. (tot and (' / ' .. Clock.durText(tot) .. Clock.realCut()) or '')
     end
     local function sessionLine()
@@ -18124,7 +18129,7 @@ float4 main(PS_IN pin) {
       local cls = place ~= 'ALL' and (' · ' .. (classStyle(place))) or ''
       local lead = RaceTable.rows and RaceTable.rows[1]
       local lapTxt = type == ac.SessionType.Race and lead and lead.laps and lead.laps > 0 and (' · ' .. string.format(T.lap, lead.laps + 1)) or ''
-      local total = ss and ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('total', ss)) .. Clock.realCut()) or (ss and ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
+      local total = ss and ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('net', ss)) .. Clock.realCut()) or (ss and ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
       return name .. cls .. lapTxt, hms(Clock.ms()), total, name, total .. (Flags.extraLapOn(ss) and T.extraLap or '')
     end
     local function nextLine()
@@ -19154,6 +19159,7 @@ float4 main(PS_IN pin) {
         x = x + textWidth(nm, F.name, size)
       end
     end
+    function BC.swapsOf(slot) return (RecordSync.base.dirPen.pit[slot] or {}).swaps or 0 end
     function CR.resTake()
       local T = TEXTS.bc
       local rows, leadAll, leadCls = {}, nil, {}
@@ -19183,7 +19189,7 @@ float4 main(PS_IN pin) {
         rows[n] = { pos = r.pos or n, classPos = r.classPos, number = r.number, name = name, nation = nation, team = teamOf(r), class = r.class, laps = r.laps or 0,
           best = r.best or 0, tyre = BroadcastAlerts.tyreOf[r.index], fast = r.index == BC.fastIdx, gapAll = gapTo(leadAll, n == 1, false),
           gapCls = gapTo(leadCls[cl], first, true),
-          slot = r.slot, stops = r.stops or 0, swaps = (RecordSync.base.dirPen.pit[r.slot] or {}).swaps or 0,
+          slot = r.slot, stops = r.stops or 0, swaps = BC.swapsOf(r.slot),
           dsq = r.dsq }
       end
       return rows
@@ -19194,18 +19200,8 @@ float4 main(PS_IN pin) {
       BC.resWant = nil
       if not BC.opt.rs and not R.man and not man then R.at = nil return nil end
       if man or not R.at and Session.id and R.sid ~= Session.id and RaceTable.present ~= nil then
-        local _, endAt = sessionOver()
-        local rows = RaceTable.rows or {}
-        local lim
-        if sim.raceSessionType == ac.SessionType.Race then
-          local ro = tonumber(config.raceOverTime)
-          lim = ro and ro * 1000
-        else
-          local best, qw = rows[1] and rows[1].best or 0, tonumber(config.qualifyWait)
-          if best > 0 and qw then lim = best * qw / 100 end
-        end
         if R.doneSid ~= Session.id then R.doneSid, R.doneAt = Session.id, nil end
-        if not R.doneAt and endAt and ((rows.oldest or math.huge) > endAt or (lim and serverTimeMs() - endAt >= lim)) then R.doneAt = serverTimeMs() end
+        if not R.doneAt and Session.readAt then R.doneAt = Session.readAt end
         if man or R.doneAt and serverTimeMs() - R.doneAt >= BC.opt.rh * 1000 then
           local _, _, _, name, total = sessionLine()
           R.at, R.rows, R.name, R.total, R.man = state.ui.clock, CR.resTake(), name, total, man
@@ -25301,7 +25297,7 @@ do
     return Flags.ending == 'raceOver' or Flags.ending == 'finished'
   end
   local function phaseNow(car)
-    if sim.isLookingAtSessionResults == true then Session.reading = true end
+    if sim.isLookingAtSessionResults == true and not Session.reading then Session.reading, Session.readAt = true, serverTimeMs() end
     if Session.reading then return 'resultados' end
     if Session.carFinished(car) then return 'terminou' end
     if Session.beforeStart() then return 'espera' end
@@ -25336,7 +25332,7 @@ do
     Session.leaving = Session.id or Session.leaving
     Session.id, Session.key, Session.ready, Session.init = nil, nil, false, nil
     Session.gen, Session.busy, Session.askT = Session.gen + 1, false, -1e9
-    Session.waitSince, Session.unavailable, Session.failed, Session.reading, Session.readyUntil = nil, false, false, false, nil
+    Session.waitSince, Session.unavailable, Session.failed, Session.reading, Session.readAt, Session.readyUntil = nil, false, false, false, nil, nil
     Session.ended, Session.serverSince, Session.confirm = false, nil, false
     Session.pending = { index = ev.index, restarted = ev.restarted, from = Session.index }
     Lock.want('base')
