@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V379 - 2026.12.02'
+local RC_VERSION = 'V380 - 2026.12.02'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -11242,7 +11242,8 @@ do
   end
   local function boxWatch(c)
     if c.index ~= 0 or RecordSync.base.outOn() then return end
-    if c.isInPit then RaceTable.box = true elseif RaceTable.box and c.isConnected then RecordSync.base.outSet() end
+    local grid = sim.raceSessionType == ac.SessionType.Race and not sim.isInMainMenu and not c.isInPitlane
+    if c.isInPit then RaceTable.box = true elseif (RaceTable.box or grid) and c.isConnected then RecordSync.base.outSet() end
   end
   local pool = {}
   local function bestOrder(a, b)
@@ -11270,29 +11271,6 @@ do
   function Flags.stoppedOf(i)
     local r = RaceTable.byIndex and RaceTable.byIndex[i]
     return r ~= nil and r.stopped == true
-  end
-  local function waitQuits(c)
-    if CarRead.spinning(c) then return true end
-    local cur, best
-    if c.index == 0 then
-      if Lap.invalidNow() then return true end
-      cur, best = Lap.currentSectors(), (Lap.ownBestAll() or {}).lapS
-    else
-      local o = Lap.others[c.index]
-      if not o then return false end
-      if o.curOk == false then return true end
-      cur, best = o.cur, o.s
-    end
-    if not cur or not best then return false end
-    local worse = 0
-    for q, v in pairs(cur) do if best[q] and v > best[q] then worse = worse + 1 end end
-    return worse >= 2
-  end
-  local function waitOut(c, r)
-    if r.outSid == Session.id and r.outN == r.laps then return true end
-    if not waitQuits(c) then return false end
-    r.outSid, r.outN = Session.id, r.laps
-    return true
   end
   function RaceTable.refresh()
     RecordSync.base.dirPenAsk(true)
@@ -11328,8 +11306,7 @@ do
           if race then Relative.track(r, c, n, state.ui.clock) end
           if RaceTable.seen[c.index] or laps > 0 or best > 0 or inBoard then
             rows[#rows + 1] = r
-            if (c.index == 0 or c.isConnected) and CarRead.num(c.speedKmh) > 8 and not waitOut(c, r) then rows.oldest = math.min(rows.oldest or math.huge, r.ct) end
-            rows.sigL, rows.sigB = (rows.sigL or 0) + r.laps, (rows.sigB or 0) + r.best
+            if (c.index == 0 or c.isConnected) and (race or CarRead.num(c.speedKmh) > 8) then rows.oldest = math.min(rows.oldest or math.huge, r.ct) end
           else
             r.absent, r.laps, r.best, r.stops, r.dsq = true, 0, 0, 0, false
             absent[r.slot] = r
@@ -19241,8 +19218,7 @@ float4 main(PS_IN pin) {
       if not BC.opt.rs and not R.man and not man then R.at = nil return nil end
       if man or not R.at and Session.id and R.sid ~= Session.id and RaceTable.present ~= nil then
         if R.doneSid ~= Session.id then R.doneSid, R.doneAt = Session.id, nil end
-        local _, endAt = sessionOver()
-        if not R.doneAt and endAt and ((RaceTable.rows or {}).oldest or math.huge) >= endAt then R.doneAt = serverTimeMs() end
+        if not R.doneAt and sim.isSessionFinished == true then R.doneAt = serverTimeMs() end
         if man or R.doneAt and serverTimeMs() - R.doneAt >= BC.opt.rh * 1000 then
           local _, _, _, name, total = sessionLine()
           R.at, R.rows, R.name, R.total, R.man = state.ui.clock, CR.resTake(), name, total, man
@@ -19267,8 +19243,6 @@ float4 main(PS_IN pin) {
         end
       end
       if not R.at then return nil end
-      local rt = RaceTable.rows
-      if not R.man and R.sid == Session.id and rt and (rt.sigL ~= R.sigL or rt.sigB ~= R.sigB) then R.rows, R.sigL, R.sigB = CR.resTake(), rt.sigL, rt.sigB end
       local d = state.ui.clock - R.at
       local raw = d
       local total = BC.opt.rsg + (#R.pages - 1) * BC.opt.rcs
