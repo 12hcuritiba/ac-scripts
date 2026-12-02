@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V378 - 2026.12.01'
+local RC_VERSION = 'V379 - 2026.12.02'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -562,7 +562,7 @@ local TEXTS = {
   scrEvent = 'EVENT', scrEventInfo = 'event info', evStarts = ' - starts %s', evRaceN = 'RACE %d',
   bc = { green = 'Green', lastLap = 'Last lap', extraLap = ' extra lap', red = 'Red', delayed = 'Delayed start', finished = 'Finished', yellow = 'Yellow', closed = 'Closed', formation = 'Formation', flagGreen = 'Green flag', flagRed = 'Red flag', startAborted = 'Start aborted',
     newForm = 'New formation lap', secLapS = 'Lap %d · sectors', secLapT = 'Lap %d · time', sess = { [1] = 'Practice', [2] = 'Qualifying', [3] = 'Race' },
-    raceN = 'Race %d', lap = 'lap %d', sessEnd = 'End of %s', next = 'Next: %s', laps = '%d L',
+    raceN = 'Race %d', lap = 'lap %d', sessEnd = 'End of %s', next = 'Next: %s', nextK = 'Next', laps = '%d L',
     callIn = 'inlap', callOut = 'outlap', pitClosed = 'Pit closed', opensIn = 'Opens in ', lastI = 'LL', bestI = 'BL', ftF = 'F', ftT = 'T',
     noTime = 'no time',
     cars = '%d cars',
@@ -572,11 +572,11 @@ local TEXTS = {
     pipAl = { duel = 'Battle', pit = 'Pitlane', pitIn = 'Pit entry', pitBox = 'Stopped at the pits', pitOut = 'Pit exit', slow = 'Slow', stop = 'Stopped', broken = 'Broken', oil = 'Oil',
       spin = 'Loss of control', cut = 'Cut', crash = 'Collision' },
     penDt = 'Drive-through', penSg = 'Stop & go %d s', penLaps = '%d laps to serve', penLap0 = 'serve in this lap', penDsq = 'Disqualified',
-    resK = 'Results', resAll = 'Overall', resHead = { 'Pos.', 'No.', 'Driver', 'Team', 'Tyre', 'Laps', 'Stops', 'Swaps', 'Best lap', 'Gap' }, chq = 'Chequered flag',
+    resK = 'Results', resUn = 'Unofficial result', resNote = 'Subject to validation by race control, to penalties and to the review of protests', resAll = 'Overall', resHead = { 'Pos.', 'No.', 'Driver', 'Team', 'Tyre', 'Laps', 'Stops', 'Swaps', 'Best lap', 'Gap' }, chq = 'Chequered flag',
     opSessions = 'Sessions', opRules = 'Rules', opDrivers = 'Drivers per team', opStops = 'Pit stops required', opSwaps = 'Driver swaps required',
     opStint = 'Minimum stint', opStintMax = 'Maximum stint', opClasses = 'Classes', opDate = 'Date', opTrack = 'Track', opLayout = 'Layout', opTime = 'Time',
     opFrom = '%s - %s', opAnd = ' / ', opMonths = { 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec' }, opTrackK = 'Track and weather', opGrip = 'Grip', opAir = 'Air', opRoad = 'Track', opHum = 'Humidity', opNow = 'Now', opRain = 'Rain',
-    opList = 'Entrants', opHead = { 'No.', 'Drivers', 'Team', 'Car', 'Class' }, snK = 'Session', snStart = { 'Rolling start', 'Standing start' }, snStartKmr = 'KMR rolling start',
+    opList = 'Entrants', opHead = { 'No.', 'Drivers', 'Team', 'Car', 'Class' }, snK = 'Session', snStart = { 'Rolling start', 'Standing start' }, snStartKmr = 'KMR rolling start', snShort = { 'Rolling', 'Standing' }, snShortKmr = 'KMR rolling',
     gridClass = 'Grid by class', gridClassRev = 'Grid by class reversed (%s per class)', gridAll = 'all', minutes = '%d min',
     coolDown = 'Cool-down lap', winner = 'Winner', winners = 'Winners',
     pitStop = 'Stop · parked %.1f s', pitLane = 'Pit lane %.1f s', sgStop = 'Stop for the stop & go',
@@ -10306,11 +10306,12 @@ do
     return Formation.on() and Formation.phase ~= nil and Formation.phase ~= 'pre' and Formation.phase ~= 'red' and not Formation.pitPass
   end
   function Formation.menuHeld() return Formation.on() and Session.beforeStart() and not Formation.boxed end
-  function Formation.raceText(n)
+  function Formation.raceText(n, short)
     local R, T = config.raceProcedure, TEXTS.bc
+    local S, K = short and T.snShort or T.snStart, short and T.snShortKmr or T.snStartKmr
     local p = R['procedure' .. n]
     local rev = R['grid' .. n] == 'REVERSED' and tonumber(R['reverse' .. n]) or 0
-    return p == 'STANDING' and T.snStart[2] or p == 'ROLLING' and T.snStart[1] or T.snStartKmr,
+    return p == 'STANDING' and S[2] or p == 'ROLLING' and S[1] or K,
       rev ~= 0 and string.format(T.gridClassRev, rev < 0 and T.gridAll or tostring(rev)) or T.gridClass
   end
   local reset = sessionPart('formation', Formation, function()
@@ -11270,6 +11271,29 @@ do
     local r = RaceTable.byIndex and RaceTable.byIndex[i]
     return r ~= nil and r.stopped == true
   end
+  local function waitQuits(c)
+    if CarRead.spinning(c) then return true end
+    local cur, best
+    if c.index == 0 then
+      if Lap.invalidNow() then return true end
+      cur, best = Lap.currentSectors(), (Lap.ownBestAll() or {}).lapS
+    else
+      local o = Lap.others[c.index]
+      if not o then return false end
+      if o.curOk == false then return true end
+      cur, best = o.cur, o.s
+    end
+    if not cur or not best then return false end
+    local worse = 0
+    for q, v in pairs(cur) do if best[q] and v > best[q] then worse = worse + 1 end end
+    return worse >= 2
+  end
+  local function waitOut(c, r)
+    if r.outSid == Session.id and r.outN == r.laps then return true end
+    if not waitQuits(c) then return false end
+    r.outSid, r.outN = Session.id, r.laps
+    return true
+  end
   function RaceTable.refresh()
     RecordSync.base.dirPenAsk(true)
     local stat = RecordSync.base.dirPen.stat or {}
@@ -11304,7 +11328,8 @@ do
           if race then Relative.track(r, c, n, state.ui.clock) end
           if RaceTable.seen[c.index] or laps > 0 or best > 0 or inBoard then
             rows[#rows + 1] = r
-            if (c.index == 0 or c.isConnected) and (race or CarRead.num(c.speedKmh) > 8) then rows.oldest = math.min(rows.oldest or math.huge, r.ct) end
+            if (c.index == 0 or c.isConnected) and CarRead.num(c.speedKmh) > 8 and not waitOut(c, r) then rows.oldest = math.min(rows.oldest or math.huge, r.ct) end
+            rows.sigL, rows.sigB = (rows.sigL or 0) + r.laps, (rows.sigB or 0) + r.best
           else
             r.absent, r.laps, r.best, r.stops, r.dsq = true, 0, 0, 0, false
             absent[r.slot] = r
@@ -18144,32 +18169,35 @@ float4 main(PS_IN pin) {
       local total = ss and ss.durationMinutes and ss.durationMinutes > 0 and (Clock.durText(Clock.ms('net', ss)) .. Clock.realCut()) or (ss and ss.laps and ss.laps > 0 and string.format(TEXTS.lapsShort, ss.laps)) or '-'
       return name .. cls .. lapTxt, hms(Clock.ms()), total, name, total .. (Flags.extraLapOn(ss) and T.extraLap or '')
     end
-    local function nextLine()
+    local function nextLine(stage)
       local T = TEXTS.bc
       local idx = Session.index or sim.currentSessionIndex or 0
       local ss = ac.getSession(idx)
       local name, at, proc
       if ss and ss.type == ac.SessionType.Race and (tonumber(config.eventRaces) or 1) > 1 and (config.raceNo or 1) == 1 then
         name = string.format(T.raceN, 2)
-        proc = (Flags.formation.raceText(2))
+        proc = (Flags.formation.raceText(2, true))
       else
         local nx = ac.getSession(idx + 1)
         if nx then
           name = T.sess[nx.type]
           local starts = RecordSync.base.forecast and RecordSync.base.forecast.starts
           at = starts and starts[idx + 1] or nil
-          if nx.type == ac.SessionType.Race then proc = (Flags.formation.raceText(1)) end
+          if nx.type == ac.SessionType.Race then proc = (Flags.formation.raceText(1, true)) end
         end
       end
       if not name then return T.finished end
-      return string.format(T.next, name) .. (at and (' · ' .. at) or '') .. (proc and (' · ' .. proc) or '')
+      if stage == 1 then return string.format(T.next, name) end
+      return name .. (proc and (' · \1' .. proc) or ''), '» ' .. T.nextK .. (at and (' · ' .. at) or '')
     end
     local function sessionTexts()
       local label, el, total, sname = sessionLine()
       local ended = sessionOver()
       local ss = ac.getSession(Session.index)
       local extra = Flags.ending ~= nil and Flags.extraLapOn(ss)
-      return Lang.letters.upper(ended and string.format(TEXTS.bc.sessEnd, sname) or label), extra and '' or el, extra and (total .. TEXTS.bc.extraLap) or (' / ' .. total), ended and Lang.letters.upper(nextLine()) or nil, ended
+      local note, top
+      if ended then note, top = nextLine(BC.resDone and BC.resDone() and 2 or 1) end
+      return Lang.letters.upper(top or ended and string.format(TEXTS.bc.sessEnd, sname) or label), extra and '' or el, extra and (total .. TEXTS.bc.extraLap) or (' / ' .. total), note and Lang.letters.upper(note) or nil, ended
     end
     local rowsBuf = {}
     local function creditRows(parts)
@@ -19213,7 +19241,8 @@ float4 main(PS_IN pin) {
       if not BC.opt.rs and not R.man and not man then R.at = nil return nil end
       if man or not R.at and Session.id and R.sid ~= Session.id and RaceTable.present ~= nil then
         if R.doneSid ~= Session.id then R.doneSid, R.doneAt = Session.id, nil end
-        if not R.doneAt and Session.readAt then R.doneAt = Session.readAt end
+        local _, endAt = sessionOver()
+        if not R.doneAt and endAt and ((RaceTable.rows or {}).oldest or math.huge) >= endAt then R.doneAt = serverTimeMs() end
         if man or R.doneAt and serverTimeMs() - R.doneAt >= BC.opt.rh * 1000 then
           local _, _, _, name, total = sessionLine()
           R.at, R.rows, R.name, R.total, R.man = state.ui.clock, CR.resTake(), name, total, man
@@ -19238,6 +19267,8 @@ float4 main(PS_IN pin) {
         end
       end
       if not R.at then return nil end
+      local rt = RaceTable.rows
+      if not R.man and R.sid == Session.id and rt and (rt.sigL ~= R.sigL or rt.sigB ~= R.sigB) then R.rows, R.sigL, R.sigB = CR.resTake(), rt.sigL, rt.sigB end
       local d = state.ui.clock - R.at
       local raw = d
       local total = BC.opt.rsg + (#R.pages - 1) * BC.opt.rcs
@@ -19259,6 +19290,21 @@ float4 main(PS_IN pin) {
       local s = (d - BC.opt.rsg) % BC.opt.rcs
       return R.pages[i], s, roll(s, BC.opt.rcs)
     end
+    function BC.resDone() return CR.res.doneSid == Session.id and CR.res.doneAt ~= nil end
+    function CR.noteText(note, font, size, x, y, col)
+      local na, nb = note:match('^(.-)\1(.*)$')
+      if not na then drawText(note, font, size, TMP.a:set(x, y), col) return end
+      drawText(na, font, size, TMP.a:set(x, y), col)
+      local s, fx, top = size * 0.7 / 15.9, x + textWidth(na, font, size), y + size * 0.3
+      local function at(q, px, py) return q:set(fx + (px + (15 - py) * 0.22) * s, top + (py + 0.9) * s) end
+      ui.drawQuadFilled(at(Q1, 0, 0), at(Q2, 1.8, 0), at(Q3, 1.8, 15), at(Q4, 0, 15), FLAGC.green)
+      for i = 0, 7 do
+        local x0, x1 = 1.8 + i / 8 * 11, 1.8 + (i + 1) / 8 * 11
+        local a0, a1 = math.sin(i / 8 * math.pi * 1.6) * 1.3, math.sin((i + 1) / 8 * math.pi * 1.6) * 1.3
+        ui.drawQuadFilled(at(Q1, x0, 0.4 + a0), at(Q2, x1, 0.4 + a1), at(Q3, x1, 8.4 + a1), at(Q4, x0, 8.4 + a0), FLAGC.green)
+      end
+      drawText(nb, font, size, TMP.a:set(fx + 16.3 * s + textWidth(' ', font, size), y), col)
+    end
     local RES_COLS = { 6, 40, 44, 0, 0, 30, 76, 56, 56, 78, 98 }
     function CR.resDraw(w, h, k, id, page, out)
       local T = TEXTS.bc
@@ -19276,7 +19322,8 @@ float4 main(PS_IN pin) {
       local headH = 62 * k
       local legH = multi and 26 * k or 0
       local th = 28 * k
-      local total = headH + legH + th + pins * rh + (pins > 0 and 2 * k or 0) + runH + 20 * k
+      local un = (sessionOver())
+      local total = headH + legH + th + pins * rh + (pins > 0 and 2 * k or 0) + runH + 20 * k + (un and 24 * k or 0)
       local y1 = (h - total) / 2
       ui.pushClipRect(CR.va:set(x1 + rw * (1 - out) / 2, y1 - 2 * k), CR.vb:set(x2 - rw * (1 - out) / 2, y1 + total), true)
       RES_BG.mult = opOf(BC.opt.rop, 75)
@@ -19285,7 +19332,7 @@ float4 main(PS_IN pin) {
       ui.drawRectFilledMultiColor(TMP.a:set(x1, y1 - k), TMP.b:set(x1 + 520 * k, y1 + k), TWELVE, NOCOLOR, NOCOLOR, TWELVE)
       local sname = (R.name or select(4, sessionLine())) .. ' · ' .. (R.total or select(5, sessionLine()))
       local pageName = page == 'ALL' and T.resAll or (classStyle(page))
-      drawText(Lang.letters.upper(T.resK .. ' · ' .. pageName), F.resK, 14 * k, TMP.a:set(x1 + 26 * k, y1 + 12 * k), DIMW)
+      drawText(Lang.letters.upper((un and (T.resUn .. '*') or T.resK) .. ' · ' .. pageName), F.resK, 14 * k, TMP.a:set(x1 + 26 * k, y1 + 12 * k), DIMW)
       drawText(Lang.letters.upper(sname), F.resV, 30 * k, TMP.a:set(x1 + 26 * k, y1 + 26 * k), PAPER)
       local cq = Lang.letters.upper(T.chq)
       local cqw = textWidth(cq, F.chq, 15 * k)
@@ -19382,6 +19429,10 @@ float4 main(PS_IN pin) {
         y = y + runH
       end
       rect(x1, y, x2, y + k, HAIR)
+      if un then
+        drawText('* ' .. T.resNote, F.chq, 13 * k, TMP.a:set(x1 + 26 * k, BC.midR(y + 12 * k, 13 * k)), DIMW)
+        y = y + 24 * k
+      end
       strip(x1, x2, y, k, id.logoStrip, RES_BG.mult)
       ui.popClipRect()
     end
@@ -21068,7 +21119,7 @@ float4 main(PS_IN pin) {
       ui.pushClipRect(TMP.a:set(x1, ty1), TMP.b:set(x2 - (onlyBox and 64 or 22) * k, ty1 + 56 * k))
       drawText(kText, F.sessK, 12 * k, TMP.a:set(x1 + 22 * k, ty1 + 12 * k), DIMW)
       if note then
-        drawText(note, F.notice, 17 * k, TMP.a:set(x1 + 22 * k, ty1 + 26 * k), PAPER)
+        CR.noteText(note, F.notice, 17 * k, x1 + 22 * k, ty1 + 26 * k, PAPER)
       elseif pre then
         local ow = Lang.letters.upper(TEXTS.bc.opensIn)
         drawText(ow, F.sessT, 20 * k, TMP.a:set(x1 + 22 * k, ty1 + 25 * k), DIMW)
@@ -21710,7 +21761,7 @@ float4 main(PS_IN pin) {
       local function sessR(x, y, k, fs, kText, el, tot, note, pre, up)
         drawText(kText, F.sessK, 10 * k, TMP.a:set(x, y), DIMW)
         local vy = y + 12 * k - (up or 0)
-        if note then drawText(note, F.notice, fs - 2 * k, TMP.a:set(x, vy), PAPER)
+        if note then CR.noteText(note, F.notice, fs - 2 * k, x, vy, PAPER)
         elseif pre then
           local ow = Lang.letters.upper(TEXTS.bc.opensIn)
           drawText(ow, F.sessT, fs, TMP.a:set(x, vy), DIMW)
@@ -22102,7 +22153,7 @@ float4 main(PS_IN pin) {
       ui.pushClipRect(TMP.a:set(0, y1), TMP.b:set(sw - 6 * k, y2))
       drawText(kText, F.sessK, 12 * k, TMP.a:set(26 * k, y1 + 4 * k), DIMW)
       if note then
-        drawText(note, F.notice, 17 * k, TMP.a:set(26 * k, y1 + 18 * k), PAPER)
+        CR.noteText(note, F.notice, 17 * k, 26 * k, y1 + 18 * k, PAPER)
       elseif pre then
         local ow = Lang.letters.upper(T.opensIn)
         drawText(ow, F.sessT, 20 * k, TMP.a:set(26 * k, y1 + 17 * k), DIMW)
