@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V380 - 2026.12.02'
+local RC_VERSION = 'V381 - 2026.12.03'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -19217,8 +19217,16 @@ float4 main(PS_IN pin) {
       BC.resWant = nil
       if not BC.opt.rs and not R.man and not man then R.at = nil return nil end
       if man or not R.at and Session.id and R.sid ~= Session.id and RaceTable.present ~= nil then
-        if R.doneSid ~= Session.id then R.doneSid, R.doneAt = Session.id, nil end
-        if not R.doneAt and sim.isSessionFinished == true then R.doneAt = serverTimeMs() end
+        if R.doneSid ~= Session.id then R.doneSid, R.doneAt, R.ok = Session.id, nil, {} end
+        local ph = Session.phase
+        if not R.doneAt and (ph == 'esgotado' or ph == 'terminou' or ph == 'resultados') then
+          local all = true
+          for _, r in ipairs(RaceTable.rows or {}) do
+            if not r.connected or r.inPit then R.ok[r.index] = true end
+            if not R.ok[r.index] then all = false end
+          end
+          if all then R.doneAt = serverTimeMs() end
+        end
         if man or R.doneAt and serverTimeMs() - R.doneAt >= BC.opt.rh * 1000 then
           local _, _, _, name, total = sessionLine()
           R.at, R.rows, R.name, R.total, R.man = state.ui.clock, CR.resTake(), name, total, man
@@ -25542,6 +25550,21 @@ do
     return true
   end
 end
+Measure = { last = nil }
+ac.onCarJumped(-1, function(i)
+  local c = ac.getCar(i)
+  ac.log(string.format('race-control: measure 1991: car %d teleported (phase %s, in pit lane %s, connected %s, server time %d ms)', i, tostring(Session.phase),
+    tostring(c and c.isInPitlane), tostring(c and c.isConnected), serverTimeMs()))
+end)
+function Measure.update()
+  local s = ac.getSession(Session.index)
+  local now = string.format('%s/%s/%s/%s', tostring(sim.isLookingAtSessionResults), tostring(sim.isSessionFinished), tostring(s and s.isOver), tostring(s and s.overtimeMs))
+  if now == Measure.last then return end
+  Measure.last = now
+  ac.log(string.format('race-control: measure 1991: isLookingAtSessionResults %s, isSessionFinished %s, isOver %s, overtimeMs %s (session %s, phase %s, time left %.1f s, server time %d ms)',
+    tostring(sim.isLookingAtSessionResults), tostring(sim.isSessionFinished), tostring(s and s.isOver), tostring(s and s.overtimeMs), tostring(Session.index),
+    tostring(Session.phase), (sim.sessionTimeLeft or 0) / 1000, serverTimeMs()))
+end
 function script.update(dt)
   if not ServerGuard.check(dt) then return end
   local car = ac.getCar(0)
@@ -25550,6 +25573,7 @@ function script.update(dt)
   OnlineQueue.update()
   AppLink.update()
   local running = Session.update(car)
+  Measure.update()
   Lock.update()
   if not running then
     RecordSync.base.update()
