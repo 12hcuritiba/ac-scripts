@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V383 - 2026.12.03'
+local RC_VERSION = 'V384 - 2026.12.03'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -2448,6 +2448,18 @@ do
   function B.outOn()
     return Session.id ~= nil and (B.out.sid == Session.id or B.dirPen.outSid == Session.id)
   end
+  B.grid = { v = false, sid = nil, t = -1e9, at = 0, due = false }
+  function B.gridSet(v)
+    if B.gridOn() == v then return end
+    B.grid.v, B.grid.sid, B.grid.t, B.grid.at, B.grid.due = v, Session.id, state.ui.clock, math.floor(serverTimeMs()), true
+    ac.log('race-control: grid of the session ' .. (v and 'on' or 'off') .. ' (this car)')
+  end
+  function B.gridOn()
+    if Session.id == nil then return false end
+    local D = B.dirPen
+    if B.grid.sid == Session.id and not (D.gridSid == Session.id and (D.gridT or -1e9) > B.grid.t) then return B.grid.v end
+    return D.gridSid == Session.id and D.grid == true
+  end
   B.plan = { done = tostring(ac.storage['rc.pitplan'] or ''), due = nil }
   local planApply
   local PLAN_PIT_GAP, PLAN_GAP = 2, 10
@@ -2481,8 +2493,9 @@ do
     local nat = src.now and me and me.nation or ''
     local natDue = nat ~= '' and nat ~= B.natSent
     local outDue = src.now and B.out.due and B.out.sid == Session.id
+    local gridDue = src.now and B.grid.due and B.grid.sid == Session.id
     local quiet = next(src.parts) == nil and not src.track and #src.rc == 0 and #src.laps == 0 and #src.traces == 0 and not exitDue and not (src.now and B.stat.due) and not natDue and not B.plan.due
-      and not askRr and not askName and not askPush and not outDue
+      and not askRr and not askName and not askPush and not outDue and not gridDue
     if quiet then
       if not src.now then table.remove(B.old, 1) return end
       if now < B.idleT then return end
@@ -2519,6 +2532,8 @@ do
     if statDue then B.stat.due = false end
     local outJson = outDue and ',"out":1' or ''
     if outDue then B.out.due = false end
+    local gridJson = gridDue and string.format(',"grid":{"v":%d,"at":%d}', B.grid.v and 1 or 0, B.grid.at) or ''
+    if gridDue then B.grid.due = false end
     local natJson = natDue and (',"nation":' .. jsonStr(nat)) or ''
     if natDue then B.natSent = nat end
     local planDone = src.now and B.plan.due or nil
@@ -2530,7 +2545,7 @@ do
     B.busy = true
     B.flight = { key = src.key, rc = lines, laps = lapLines, traces = traces }
     local body = '{"key":' .. jsonStr(src.key) .. ',"steam":' .. jsonStr(ac.getUserSteamID() or '') .. ',"car":' .. jsonStr(B.carKey()) .. ',"parts":{' .. table.concat(partTexts, ',') .. '}'
-      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. outJson
+      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. outJson .. gridJson
       .. ',"lines":[' .. table.concat(lineParts, ',') .. '],"laps":[' .. table.concat(lapParts, ',') .. '],"traces":[' .. table.concat(traceParts, ',') .. ']'
       .. (planDone and (',"planDone":' .. jsonStr(planDone)) or '') .. (#asks > 0 and (',"ask":{' .. table.concat(asks, ',') .. '}') or '')
       .. (src.now and B.clockOut and B.clockOut() or '') .. '}'
@@ -2549,6 +2564,7 @@ do
           if exitDue then e.due = true end
           if statDue then B.stat.due = true end
           if outDue then B.out.due = true end
+          if gridDue then B.grid.due = true end
           if natDue then B.natSent = nil end
           if askRr then B.rrRead(false) end
           if askName then B.nameRead(false, nil, err or status) end
@@ -2673,6 +2689,7 @@ do
     if only and state.ui.clock < D.fullUntil then return end
     if not only then D.fullUntil = state.ui.clock + 2 * gap end
     D.busy, D.nextT = true, state.ui.clock + gap
+    local askT = state.ui.clock
     local sid = Session.id
     WebQueue.request('GET', config.baseUrl .. '/v1/report/penalties?sid=' .. sid .. (only and '&only=stat' or '') .. (B.outOn() and '' or '&out=1'), nil, nil, function(err, res)
       D.busy = false
@@ -2682,6 +2699,8 @@ do
       D.stat = stat
       D.statSid = sid
       if tostring(res.body or ''):match('OUT|1') then D.outSid = sid end
+      local g = tostring(res.body or ''):match('GRID|([01])')
+      if g then D.grid, D.gridSid, D.gridT = g == '1', sid, askT end
       if only then return end
       local by = {}
       for slot, x in tostring(res.body or ''):gmatch('(%d+)|([^\r\n]+)') do by[tonumber(slot)] = x end
@@ -9210,6 +9229,15 @@ do
     return math.abs(dx * fx + dz * fz) <= r.alignMeters and math.abs(dz * fx - dx * fz) <= r.alignMeters
       and CarRead.num(c.speedKmh) <= r.alignKmh
   end
+  function GridPlace.any(c)
+    if not c or CarRead.num(c.speedKmh) > config.raceProcedure.alignKmh then return false end
+    local k = 1
+    while GridPlace.node(k) do
+      if GridPlace.inside(c, k) then return true end
+      k = k + 1
+    end
+    return false
+  end
   function GridPlace.draw(f)
     if not (f and f.on() and config.raceProcedure.procedure == 'STANDING' and f.phase == 'end' and not f.aligned and not f.pitStart
       and f.k and not state.restart) then return end
@@ -11183,7 +11211,7 @@ do
 end
 local RaceTable = {}
 sessionPart('raceTable', RaceTable, function()
-  return { rows = {}, byIndex = {}, order = {}, laps = {}, nextT = 0, box = false, seen = {}, present = SESSION_NONE, lastLap = SESSION_NONE,
+  return { rows = {}, byIndex = {}, order = {}, laps = {}, nextT = 0, seen = {}, present = SESSION_NONE, lastLap = SESSION_NONE,
     stint = { driver = 0, startMs = -1, parkMs = -1, seq = 0, totals = {} }, stintDone = false, maxDsq = false, minDone = false, prevParked = SESSION_NONE }
 end, { 'losses' })
 do
@@ -11243,11 +11271,6 @@ do
     if not key or not Record.sameSession(key, Record.key()) then return end
     for i in body:gmatch('%d+') do RaceTable.seen[tonumber(i)] = true end
   end
-  local function boxWatch(c)
-    if c.index ~= 0 or RecordSync.base.outOn() then return end
-    local grid = sim.raceSessionType == ac.SessionType.Race and not sim.isInMainMenu and not c.isInPitlane
-    if c.isInPit then RaceTable.box = true elseif (RaceTable.box or grid) and c.isConnected then RecordSync.base.outSet() end
-  end
   local pool = {}
   local function bestOrder(a, b)
     if (a.best > 0) ~= (b.best > 0) then return a.best > 0 end
@@ -11288,7 +11311,8 @@ do
         local c = e and e.car
         local t = c and CarsTick.byIndex[c.index]
         if t and not t.staff then
-          boxWatch(c)
+          BroadcastMarks.boxWatch(c)
+          BroadcastMarks.gridWatch(c)
           local n, b, _, _, ct, bt = Lap.of(c.index)
           local laps, best = n or 0, b or 0
           local inBoard = (e.laps or 0) > 0 or (e.bestLapTimeMs or 0) > 0
@@ -18885,7 +18909,7 @@ float4 main(PS_IN pin) {
       return sim.raceSessionType == ac.SessionType.Race and Clock.validMs == nil
     end
     function CR.hideList()
-      return BC.opt.dd == 1 or CR.preOpen() or (BC.opt.nl == false and not CR.anyOnTrack())
+      return BC.opt.dd == 1 or CR.preOpen() or (BC.opt.nl == false and (not CR.anyOnTrack() or RecordSync.base.gridOn()))
     end
     function CR.pitClosedW(k, small)
       local t = Lang.letters.upper(TEXTS.bc.pitClosed)
@@ -22629,6 +22653,26 @@ do
         ac.log('race-control: broadcast: the data of the event from the base (' .. tostring(e.name) .. ')')
       end
     end)
+  end
+end
+BroadcastMarks = {}
+sessionPart('broadcastMarks', BroadcastMarks, function() return { box = false, gridWait = false } end)
+do
+  function BroadcastMarks.boxWatch(c)
+    if c.index ~= 0 or RecordSync.base.outOn() then return end
+    local grid = sim.raceSessionType == ac.SessionType.Race and not sim.isInMainMenu and not c.isInPitlane
+    if c.isInPit then BroadcastMarks.box = true elseif (BroadcastMarks.box or grid) and c.isConnected then RecordSync.base.outSet() end
+  end
+  function BroadcastMarks.gridWatch(c)
+    if c.index ~= 0 or sim.raceSessionType ~= ac.SessionType.Race or not Formation.on() then return end
+    local wait = (Session.beforeStart() or Formation.phase == 'end' or state.restart ~= nil) and not state.redFlag
+    local on = RecordSync.base.gridOn()
+    if wait and not on and c.isConnected and not sim.isInMainMenu and not c.isInPitlane and GridPlace.any(c) then
+      RecordSync.base.gridSet(true)
+    elseif on and ((BroadcastMarks.gridWait and not wait) or state.redFlag) then
+      RecordSync.base.gridSet(false)
+    end
+    BroadcastMarks.gridWait = wait
   end
 end
 local KmrEvents = (function()
