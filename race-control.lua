@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V382 - 2026.12.03'
+local RC_VERSION = 'V383 - 2026.12.03'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -671,6 +671,7 @@ local TEXTS = {
   sessionReadyFree = 'Controls released.',
   sessionEndedTitle = 'END OF SESSION',
   sessionEndedLine = 'Server not answering / connection failure',
+  sessionEndedFree = 'Session disconnected - controls released',
   serverWaitTitle = 'SERVER NOT ANSWERING / CONNECTION FAILURE',
   serverWaitLine = 'End of the session in %s',
   serverWaitAsk = 'Asking again every 20 s',
@@ -5361,6 +5362,7 @@ do
   local LOG_ONLY = { 'SERVER', 'ABS', 'TC', 'TC2', 'Engine Map', 'Pit limiter' }
   local REPEAT_GAP = 1
   local lastText, lastT = nil, -1e9
+  local LOST = 'Connection Issue - The server seems to be unavailable.'
   if ac.onMessage then
     ac.onMessage(function(title, description)
       if not ServerGuard.ok() then return end
@@ -5379,6 +5381,7 @@ do
           return
         end
       end
+      if text == LOST then Session.connectionLost() end
       local area = DICT.area(text:lower()) or 'server'
       local now = state.ui.clock
       if area ~= 'rc' and text == lastText and now - lastT < REPEAT_GAP then lastT = now return end
@@ -22971,7 +22974,7 @@ do
     extraLap = { 'base', 'sessionExtraTitle', 'sessionExtraLap', nil, 'checkered' },
     notCome = { 'base', 'sessionNotComeTitle', 'sessionNotCome', nil, 'checkered' },
     ready = { 'green', 'sessionReadyTitle', 'sessionReady', 'sessionReadyFree' },
-    ended = { 'base', 'sessionEndedTitle', 'sessionEndedLine', 'sessionReadyFree', 'checkered' },
+    ended = { 'base', 'sessionEndedTitle', 'sessionEndedLine', 'sessionEndedFree', 'checkered' },
     serverWait = { 'yellow', 'serverWaitTitle', 'serverWaitLine', 'serverWaitAsk' },
   }
   local BORDERS = { yellow = BORDER_YELLOW, red = BORDER_RED, base = BORDER_BASE, green = BORDER_GREEN }
@@ -25440,6 +25443,12 @@ do
     end)
   end
   function Session.serverLeft() return math.max(math.ceil(UNAVAILABLE - (state.ui.clock - (Session.serverSince or state.ui.clock))), 0) end
+  function Session.connectionLost()
+    if Session.ended or not Session.ready then return end
+    Session.endedUntil = state.ui.clock + config.screens.noticeSeconds
+    Session.ended = true
+    ac.log('race-control: the game lost the server: end of the session')
+  end
   local function started()
     local B = RecordSync.base
     if not Session.init then
