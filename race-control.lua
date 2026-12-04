@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V385 - 2026.12.04'
+local RC_VERSION = 'V386 - 2026.12.04'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4212,7 +4212,7 @@ do
   local SPIN_SETTLE = 1
   local function newInfo() return { crash = 0, env = 0, cut = 0, cutS = '', spin = 0, pen = {} } end
   sessionPart('lap', Lap, function()
-    return { count = 0, base = 0, marks = { cut = false, overdue = false, fuel = false, form = false, closed = false }, last = SESSION_NONE, others = {},
+    return { count = 0, base = 0, marks = { cut = false, overdue = false, fuel = false, form = false, closed = false, pitlane = false }, last = SESSION_NONE, others = {},
       best = { ms = 0, trace = nil, s = {} }, seq = 0, sentT = -1e9, sentBest = SESSION_NONE, over = false, baseDone = false, baseBusy = false, baseTries = 0,
       ownBt = 0, rec = { all = {}, cls = {}, drv = {}, lapCls = {}, lapDrv = {}, clsOf = {} } }
   end, { 'splits' })
@@ -4272,10 +4272,10 @@ do
   end
   function Lap.valid(m)
     m = m or Lap.marks
-    return not (m.cut or m.overdue or m.fuel or m.form or m.closed)
+    return not (m.cut or m.overdue or m.fuel or m.form or m.closed or m.pitlane)
   end
   function Lap.invalidNow() return not Lap.valid(Lap.marks) end
-  local function why(m) return (m.cut and 'C' or '') .. (m.overdue and 'V' or '') .. (m.fuel and 'F' or '') .. (m.form and 'P' or '') .. (m.closed and 'S' or '') end
+  local function why(m) return (m.cut and 'C' or '') .. (m.overdue and 'V' or '') .. (m.fuel and 'F' or '') .. (m.form and 'P' or '') .. (m.closed and 'S' or '') .. (m.pitlane and 'L' or '') end
   Lap.why = why
   function Lap.cut()
     P.info.cut = P.info.cut + 1
@@ -4310,6 +4310,7 @@ do
     Lap.marks.fuel = Lap.marks.fuel or m:find('F') ~= nil
     Lap.marks.form = Lap.marks.form or m:find('P') ~= nil
     Lap.marks.closed = Lap.marks.closed or m:find('S') ~= nil
+    Lap.marks.pitlane = Lap.marks.pitlane or m:find('L') ~= nil
     if out == '1' then P.pit.started = true elseif out == '0' then P.pit.started = false end
     P.recDriver = tonumber(driver)
     ac.log(string.format('race-control: lap %d of the car taken back (%s, marks %s)', tonumber(n), P.open and ('open, start ' .. start) or 'no lap open',
@@ -4327,8 +4328,13 @@ do
     local reload = not transition and ac.load(ENTRY_MARK) == key
     ac.store(ENTRY_MARK, key)
     local car = ac.getCar(0)
+    local race = sim.raceSessionType == ac.SessionType.Race
     if transition then
-      lapState('turn', { out = not car.isInPitlane, t = serverTimeMs() })
+      if not race and car.isInPitlane then
+        lapState('enter', { start = serverTimeMs() - CarRead.num(car.lapTimeMs) })
+      else
+        lapState('turn', { out = not race, t = serverTimeMs() })
+      end
       return
     end
     local body, seq = Record.load('lap')
@@ -4337,8 +4343,12 @@ do
       lapState('game', { start = serverTimeMs() - CarRead.num(car.lapTimeMs) })
       ac.log('race-control: lap: the script reloaded inside the session with the car on the track and no record of the lap: the lap open, the next line closes it')
     elseif not body and not reload then
-      lapState('enter', { start = serverTimeMs() - CarRead.num(car.lapTimeMs) })
-      ac.log('race-control: lap: entry in the session: the lap open, the way at zero')
+      if race then
+        ac.log('race-control: lap: entry in the session of the race: no lap open, the first line opens it')
+      else
+        lapState('enter', { start = serverTimeMs() - CarRead.num(car.lapTimeMs) })
+        ac.log('race-control: lap: entry in the session: the lap open, the way at zero')
+      end
     end
   end
   local function boxDecision(car)
@@ -4404,7 +4414,8 @@ do
   local function preMarks(car, opening)
     local m = Lap.marks
     if sim.raceSessionType == ac.SessionType.Race then
-      if opening and (Lap.number() == 0 or (Lap.formRunning ~= nil and Lap.formRunning())) then m.form = true end
+      local given = Lap.startGiven ~= nil and Lap.startGiven()
+      if opening and ((Lap.number() == 0 and not given) or (Lap.formRunning ~= nil and Lap.formRunning())) then m.form = true end
       if P.pit.left and (state.restart ~= nil or state.postRed == true) then m.form = true end
     end
     if Lap.trackClosed and Lap.trackClosed() then m.closed = true end
@@ -4427,7 +4438,7 @@ do
     end
     local m = Lap.marks
     Lap.last = { lap = Lap.number(), ms = ms, s = s, valid = Lap.valid(m), why = why(m), pit = viaPit == true,
-      out = P.pit.started or P.pit.left, inLap = P.pit.entered or viaPit == true, outside = m.form or m.closed, crash = P.info.crash, env = P.info.env, cut = P.info.cut, cutS = P.info.cutS,
+      out = P.pit.started or P.pit.left, inLap = P.pit.entered or viaPit == true, outside = m.form or m.closed or m.pitlane, crash = P.info.crash, env = P.info.env, cut = P.info.cut, cutS = P.info.cutS,
       spin = P.info.spin,
       pen = table.concat(P.info.pen, '/'), fuel = CarRead.num(car.fuel), t = t }
     local L = Lap.last
@@ -4441,7 +4452,7 @@ do
     end
     ac.log(string.format('race-control: line - lap %d %s %d ms%s%s%s', L.lap, L.valid and 'valid' or ('invalid ' .. L.why), ms,
       #s > 0 and (' sectors ' .. table.concat(s, '/')) or '', L.out and ' out lap' or '', L.inLap and ' in lap' or ''))
-    m.cut, m.overdue, m.fuel, m.form, m.closed = false, false, false, false, false
+    m.cut, m.overdue, m.fuel, m.form, m.closed, m.pitlane = false, false, false, false, false, false
     local held = {}
     for q, v in ipairs(s) do held[q - 1] = v end
     P.held = { s = held, ok = L.valid }
@@ -4463,7 +4474,7 @@ do
   local function open(car, t)
     lapState('open', { t = t })
     P.secT, P.cutN, P.broken, P.trace, P.info = {}, nil, false, {}, newInfo()
-    Lap.marks.cut, Lap.marks.overdue, Lap.marks.fuel, Lap.marks.form, Lap.marks.closed = false, false, false, false, false
+    Lap.marks.cut, Lap.marks.overdue, Lap.marks.fuel, Lap.marks.form, Lap.marks.closed, Lap.marks.pitlane = false, false, false, false, false, false
     P.pit = { started = car.isInPitlane == true, entered = false, left = false, wasIn = car.isInPitlane == true }
     preMarks(car, true)
     P.lineT = state.ui.clock
@@ -4508,8 +4519,14 @@ do
     local gameLine = P.raw ~= nil and raw > P.raw
     P.raw, P.sp, P.t = raw, sp, now
     if P.pit.started == nil then P.pit.started = car.isInPitlane == true end
-    if car.isInPitlane and P.pit.wasIn == false then P.pit.entered = true end
-    if not car.isInPitlane and P.pit.wasIn then P.pit.left = true end
+    if car.isInPitlane and P.pit.wasIn == false then
+      P.pit.entered = true
+      if P.open and sim.raceSessionType == ac.SessionType.Qualify then Lap.mark('pitlane', 'the pit lane entered in the qualifying: the in lap') end
+    end
+    if not car.isInPitlane and P.pit.wasIn then
+      P.pit.left = true
+      if P.open and sim.raceSessionType == ac.SessionType.Qualify then Lap.mark('pitlane', 'the pit lane left in the qualifying: the out lap') end
+    end
     P.pit.wasIn = car.isInPitlane == true
     spinWatch(car)
     if P.open then preMarks(car, false) end
@@ -4665,7 +4682,7 @@ do
     local R = Lap.rec
     return Lap.codeOf(ms, R.lapCls[R.clsOf[i] or ''], R.lapDrv[key], valid)
   end
-  local function otherKeep(i, n, best, sec, last, lastOk, lastSec, lastT, bestT, lastOut, cur, curOk)
+  local function otherKeep(i, n, best, sec, last, lastOk, lastSec, lastT, bestT, lastOut, cur, curOk, curL)
     local o = Lap.others[i]
     if not o then
       o = { n = 0, best = 0, last = 0, lastOk = false, s = {}, t = state.ui.clock, bs = {}, bl = {}, barC = {} }
@@ -4711,8 +4728,9 @@ do
     if cur ~= nil and recent then
       local c, k = {}, 0
       for v in tostring(cur):gmatch('%d+') do c[k], k = tonumber(v), k + 1 end
-      local cutNow = not newLap and o.curOk == true and curOk == false
+      local cutNow = not newLap and o.curOk == true and curOk == false and not curL
       o.curOk = curOk ~= false
+      o.curL = curL == true
       if cutNow then o.at = state.ui.clock end
       local key = keyOf(i)
       for q0, v in pairs(c) do
@@ -4744,7 +4762,7 @@ do
     local o = Lap.others[sender.index]
     local before = o and o.n or 0
     otherKeep(sender.index, tonumber(msg.lapN) or 0, tonumber(msg.lapBest) or 0, msg.lapSec, tonumber(msg.lapLast) or 0, tonumber(msg.lapOk) == 1, msg.lapLastSec,
-      tonumber(msg.lapT) or 0, 0, tonumber(msg.lapOut) or 0, msg.lapCur or '', tonumber(msg.lapCurOk) == 1)
+      tonumber(msg.lapT) or 0, 0, tonumber(msg.lapOut) or 0, msg.lapCur or '', tonumber(msg.lapCurOk) == 1, tonumber(msg.lapCurOk) == 2)
     Lap.recBuild()
     if Lap.onLapCounted and (tonumber(msg.lapN) or 0) > before then Lap.onLapCounted(sender.index) end
   end, nil, nil, { processPostponed = true })
@@ -4797,9 +4815,10 @@ do
     local best, n, s = all.ms or 0, Lap.number(), Lap.sentBest
     local cn = (P.open and not P.broken) and P.secN or 0
     local ok = Lap.valid(Lap.marks)
+    local ln = P.open and Lap.marks.pitlane == true
     if not ok and P.cutN == nil and s and s.ok and s.n == n then P.cutN = cn end
     if P.cutN then cn = math.min(cn, P.cutN) end
-    if s and s.n == n and s.ms == best and s.lap == all.lap and s.cn == cn and s.ok == ok then return end
+    if s and s.n == n and s.ms == best and s.lap == all.lap and s.cn == cn and s.ok == ok and s.ln == ln then return end
     local parts = {}
     for k = 0, 15 do
       local v = all.lapS and all.lapS[k]
@@ -4820,18 +4839,19 @@ do
       lapLast = Lap.last and math.max(math.floor(Lap.last.ms or 0), 0) or 0, lapOk = Lap.last and Lap.last.valid and 1 or 0, lapSid = Session.id or 0,
       lapLastSec = table.concat(lastParts, '/'), lapT = Lap.last and math.max(math.floor(Lap.last.t or 0), 0) or 0,
       lapOut = Lap.last and (Lap.last.outside and 2 or Lap.last.out and 1 or 0) or 0,
-      lapCur = table.concat(curParts, '/'), lapCurOk = ok and 1 or 0 }
+      lapCur = table.concat(curParts, '/'), lapCurOk = ok and 1 or ln and 2 or 0 }
     if all.lap and Lap.last and all.lap.lap == Lap.last.lap and (Lap.last.t or 0) > 0 then Lap.ownBt = Lap.last.t end
-    Lap.sentBest, Lap.sentT = { n = n, ms = best, lap = all.lap, cn = cn, ok = ok, msg = msg }, state.ui.clock
+    Lap.sentBest, Lap.sentT = { n = n, ms = best, lap = all.lap, cn = cn, ok = ok, ln = ln, msg = msg }, state.ui.clock
     OnlineQueue.push(sendLap, msg, nil, true)
     Lap.recBuild()
   end
   function Lap.of(i)
     if i == 0 then return Lap.number(), Lap.ownBest and Lap.ownBest() or 0, Lap.last and Lap.last.ms or 0, Lap.last ~= nil and Lap.last.valid == true,
-      Lap.last and Lap.last.t or 0, Lap.ownBt or 0, Lap.last and (Lap.last.outside and 2 or Lap.last.out and 1 or 0) or 0 end
+      Lap.last and Lap.last.t or 0, Lap.ownBt or 0, Lap.last and (Lap.last.outside and 2 or Lap.last.out and 1 or 0) or 0,
+      P.open and Lap.marks.pitlane == true end
     local o = Lap.others[i]
     if not o then return nil end
-    return o.n, o.best, o.last or 0, o.lastOk == true, o.ct or 0, o.bt or 0, o.lastOut or 0
+    return o.n, o.best, o.last or 0, o.lastOk == true, o.ct or 0, o.bt or 0, o.lastOut or 0, o.curL == true
   end
   function Lap.sessionBest()
     local best = Lap.ownBest and Lap.ownBest() or 0
@@ -11186,6 +11206,7 @@ do
   state.formationRestartGreen = Formation.restartGreen
   state.formationPitHeld = Formation.pitHeld
   Lap.formRunning = Formation.running
+  Lap.startGiven = Formation.startGiven
   PitStops.beforeFormation = Formation.before
   TrackList.formText = Formation.trackText
   TrackList.formRestore = Formation.trackRestore
@@ -18723,7 +18744,7 @@ float4 main(PS_IN pin) {
       local bw = CR.qualiW(k, small)
       local hh, sw, sh, pad = (small and 7 or 10) * k, (small and 8 or 13) * k, (small and 2 or 3) * k, (small and 4 or 5) * k
       rect(x, cy - hh, x + bw, cy + hh, BOXBG)
-      local inPit = not t or not t.c or t.c.isInPitlane
+      local inPit = not t or not t.c or t.c.isInPitlane or o.curL == true
       local held = o.lastBarC ~= nil and serverTimeMs() - (o.ct or -1e9) < CR.LAST_SEC_S * 1000
       local bad = not held and not inPit and o.cur ~= nil and o.curOk == false
       local done = 0
@@ -18754,10 +18775,11 @@ float4 main(PS_IN pin) {
     end
     function BC.instText(r)
       if r.inPit then return '-' end
-      local _, _, last, _, ct = Lap.of(r.index)
+      local _, _, last, _, ct, _, out, lane = Lap.of(r.index)
+      if lane then return '-' end
       if not ct or ct <= 0 then return '-' end
       local d = serverTimeMs() - ct
-      if d < BC.INST_HOLD_MS and (last or 0) > 0 then return lapTime(last) end
+      if d < BC.INST_HOLD_MS and (last or 0) > 0 and out ~= 2 then return lapTime(last) end
       return BC.clock1(d)
     end
     CR.ftMemo = { src = nil, by = {} }
