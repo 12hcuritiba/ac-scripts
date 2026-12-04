@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V384 - 2026.12.03'
+local RC_VERSION = 'V385 - 2026.12.04'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -698,6 +698,7 @@ local TEXTS = {
     sr = 'SR', pts = 'PTS', time = 'TIME', sky = 'SKY', air = 'AIR', track = 'TRACK', hum = 'HUM.', avg = 'AVG', lap = 'LAP', delta = 'DELTA', precip = 'PRECIP.', stop = 'STP', pen = 'PEN', swap = 'SWP' },
   wxProb = '%d%%',
   plusExtraLap = ' + extra lap', flagLastLapExtra = 'LAST LAP (EXTRA LAP)', flagLastLapOver = 'LAST LAP (TIME OVER)',
+  flagExtraLapAdjust = 'Due to the time adjustment per lap. The race is still on!',
   lapsShort = '%d L', lapTag = { cut = 'invalid', pit = 'pit', best = 'best' },
   durHM = '%dh%dm', durH = '%dh', durM = '%dm', durCut = ' (-%s)', pitClosedMsg = 'Pit closed - opens in %s',
   wxSky = { clear = 'Clear', few = 'Few clouds', scattered = 'Scattered clouds', broken = 'Broken clouds', overcast = 'Overcast', thunder = 'Thunderstorm' },
@@ -2460,6 +2461,23 @@ do
     if B.grid.sid == Session.id and not (D.gridSid == Session.id and (D.gridT or -1e9) > B.grid.t) then return B.grid.v end
     return D.gridSid == Session.id and D.grid == true
   end
+  B.line = { v = 0, at = 0, sid = nil, due = false }
+  function B.lineSet(v, at, send)
+    at = math.floor(at)
+    if B.line.sid == Session.id and B.line.v == v and B.line.at == at then return end
+    B.line.v, B.line.at, B.line.sid, B.line.due = v, at, Session.id, send == true
+    ac.log('race-control: flag of the account at the line of the session ' .. v .. ' (this car)')
+  end
+  function B.lineOn()
+    if Session.id == nil then return 0, 0 end
+    if B.line.sid == Session.id then return B.line.v, B.line.at end
+    local D = B.dirPen
+    if D.lineSid == Session.id then return D.line or 0, D.lineAt or 0 end
+    return 0, 0
+  end
+  function B.lineKnown()
+    return Session.id ~= nil and (B.line.sid == Session.id or B.dirPen.lineSid == Session.id)
+  end
   B.plan = { done = tostring(ac.storage['rc.pitplan'] or ''), due = nil }
   local planApply
   local PLAN_PIT_GAP, PLAN_GAP = 2, 10
@@ -2494,8 +2512,9 @@ do
     local natDue = nat ~= '' and nat ~= B.natSent
     local outDue = src.now and B.out.due and B.out.sid == Session.id
     local gridDue = src.now and B.grid.due and B.grid.sid == Session.id
+    local lineDue = src.now and B.line.due and B.line.sid == Session.id
     local quiet = next(src.parts) == nil and not src.track and #src.rc == 0 and #src.laps == 0 and #src.traces == 0 and not exitDue and not (src.now and B.stat.due) and not natDue and not B.plan.due
-      and not askRr and not askName and not askPush and not outDue and not gridDue
+      and not askRr and not askName and not askPush and not outDue and not gridDue and not lineDue
     if quiet then
       if not src.now then table.remove(B.old, 1) return end
       if now < B.idleT then return end
@@ -2534,6 +2553,8 @@ do
     if outDue then B.out.due = false end
     local gridJson = gridDue and string.format(',"grid":{"v":%d,"at":%d}', B.grid.v and 1 or 0, B.grid.at) or ''
     if gridDue then B.grid.due = false end
+    local lineJson = lineDue and string.format(',"line":{"v":%d,"at":%d}', B.line.v, B.line.at) or ''
+    if lineDue then B.line.due = false end
     local natJson = natDue and (',"nation":' .. jsonStr(nat)) or ''
     if natDue then B.natSent = nat end
     local planDone = src.now and B.plan.due or nil
@@ -2545,7 +2566,7 @@ do
     B.busy = true
     B.flight = { key = src.key, rc = lines, laps = lapLines, traces = traces }
     local body = '{"key":' .. jsonStr(src.key) .. ',"steam":' .. jsonStr(ac.getUserSteamID() or '') .. ',"car":' .. jsonStr(B.carKey()) .. ',"parts":{' .. table.concat(partTexts, ',') .. '}'
-      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. outJson .. gridJson
+      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. outJson .. gridJson .. lineJson
       .. ',"lines":[' .. table.concat(lineParts, ',') .. '],"laps":[' .. table.concat(lapParts, ',') .. '],"traces":[' .. table.concat(traceParts, ',') .. ']'
       .. (planDone and (',"planDone":' .. jsonStr(planDone)) or '') .. (#asks > 0 and (',"ask":{' .. table.concat(asks, ',') .. '}') or '')
       .. (src.now and B.clockOut and B.clockOut() or '') .. '}'
@@ -2565,6 +2586,7 @@ do
           if statDue then B.stat.due = true end
           if outDue then B.out.due = true end
           if gridDue then B.grid.due = true end
+          if lineDue then B.line.due = true end
           if natDue then B.natSent = nil end
           if askRr then B.rrRead(false) end
           if askName then B.nameRead(false, nil, err or status) end
@@ -2701,6 +2723,8 @@ do
       if tostring(res.body or ''):match('OUT|1') then D.outSid = sid end
       local g = tostring(res.body or ''):match('GRID|([01])')
       if g then D.grid, D.gridSid, D.gridT = g == '1', sid, askT end
+      local lv, la = tostring(res.body or ''):match('LINE|([0-3])|(%d+)')
+      if lv then D.line, D.lineAt, D.lineSid = tonumber(lv), tonumber(la), sid end
       if only then return end
       local by = {}
       for slot, x in tostring(res.body or ''):gmatch('(%d+)|([^\r\n]+)') do by[tonumber(slot)] = x end
@@ -3861,6 +3885,9 @@ do
     if kind == 'net' then return net end
     if kind == 'total' then return total end
     if kind == 'raw' then return s.durationMinutes > 0 and s.durationMinutes * 60000 - sim.sessionTimeLeft or sim.time - s.startTime end
+    local cap = total
+    if s.type == ac.SessionType.Race and sim.raceSessionType == ac.SessionType.Race and Clock.greenMs and net then cap = math.max(net + Clock.cutMin() * 60000, 0) end
+    if kind == 'stop' then return cap end
     if not Session.ready or Session.beforeStart() then return 0 end
     local from = closed
     if s.type == ac.SessionType.Race then
@@ -3868,9 +3895,26 @@ do
       from = Clock.greenMs
     end
     local shown = math.max(serverTimeMs() - from, 0)
-    return total and math.min(shown, total) or shown
+    return cap and math.min(shown, cap) or shown
   end
   AppLink.clockMs = function() return Clock.ms() end
+  function Clock.difS()
+    if not Clock.greenMs then return 0 end
+    return math.floor(config.pit.closedSeconds[ac.SessionType.Race] or 0) - math.floor(Clock.greenMs / 1000)
+  end
+  function Clock.cutMin()
+    local d = math.abs(Clock.difS())
+    local lv = B.lineOn()
+    if d == 0 or lv == 2 or lv == 3 then return 0 end
+    return -math.floor((60 + d) / 60)
+  end
+  function Clock.leftAt(t)
+    local s = ac.getSession(Session.index)
+    if not s or s.type ~= ac.SessionType.Race or sim.raceSessionType ~= ac.SessionType.Race or not Clock.greenMs or not t then return nil end
+    local net = Clock.ms('net', s)
+    if not net then return nil end
+    return math.floor(net / 1000) - math.floor((t - Clock.greenMs) / 1000) + Clock.difS()
+  end
   function Clock.since()
     if sim.raceSessionType == ac.SessionType.Race then return Clock.greenMs end
     return 0
@@ -3878,9 +3922,9 @@ do
   function Clock.zeroMs(s)
     s = s or ac.getSession(Session.index)
     if not s or s.type ~= ac.SessionType.Race or not Clock.greenMs then return nil end
-    local total = Clock.ms('total', s)
-    if not total or total <= 0 then return nil end
-    return Clock.greenMs + total
+    local net = Clock.ms('net', s)
+    if not net or net <= 0 then return nil end
+    return Clock.greenMs + (math.floor(net / 1000) + Clock.difS()) * 1000
   end
   function Clock.zeroed(s)
     local z = Clock.zeroMs(s)
@@ -3889,9 +3933,9 @@ do
   function Clock.realMs()
     local s = ac.getSession(Session.index)
     local net = s and Clock.ms('net', s)
-    local total = s and Clock.ms('total', s)
-    if not net or net <= 0 or not total then return nil end
-    local real = math.ceil(total / 60000) * 60000
+    local cap = s and Clock.ms('stop', s)
+    if not net or net <= 0 or not cap then return nil end
+    local real = math.ceil(cap / 60000) * 60000
     return real < net and real or nil
   end
   function Clock.opensMs()
@@ -4797,6 +4841,7 @@ do
     end
     return best, who
   end
+  Clock.bestMs = Lap.sessionBest
 end
 LapTrace = {}
 sessionPart('lapTrace', LapTrace, function() return { cols = SESSION_NONE, n = 0, nextT = 0, last = SESSION_NONE } end)
@@ -9552,7 +9597,8 @@ do
       info = { 4, 'blue', TEXTS.flagBlue, TEXTS.flagBlueLine,
         cause and cause >= 0 and string.format('%s - %.1f s', carTag(cause), math.abs(ac.getGapBetweenCars(0, cause))) or '' }
     elseif Flags.ending == 'lastLap' or (Flags.ending == 'raceOver' and Flags.whiteGot) or (Flags.lastLap and Lap.count == Flags.lastLap) then
-      info = { 4, 'white', Flags.extraLapOn(ac.getSession(Session.index)) and TEXTS.flagLastLapExtra or Flags.overLeader and TEXTS.flagLastLapOver or TEXTS.flagLastLap, TEXTS.flagLastLapLine, '' }
+      if RecordSync.base.lineOn() == 2 then info = { 4, 'white', TEXTS.flagLastLapExtra, TEXTS.flagExtraLapAdjust, '' }
+      else info = { 4, 'white', Flags.extraLapOn(ac.getSession(Session.index)) and TEXTS.flagLastLapExtra or Flags.overLeader and TEXTS.flagLastLapOver or TEXTS.flagLastLap, TEXTS.flagLastLapLine, '' } end
     end
     if Flags.ending == 'timeOver' then
       info = { 4, 'white', TEXTS.flagTimeOver, TEXTS.flagFinishLap, '' }
@@ -9782,20 +9828,50 @@ do
     if not session then return end
     local race = session.type == ac.SessionType.Race
     local timed = (session.durationMinutes or 0) > 0 and (not race or session.isTimedRace)
-    local lead = leaderLaps()
+    local lead, leadI = leaderLaps()
     local was = Flags.ending
     local now = was
     local over
-    if race then over = timed and Clock.zeroed(session) else over = timed and Flags.timeSeen and left <= 0 end
-    local endLap
-    if over and race then
-      if lead and (not Flags.overLeader or lead < Flags.overLeader) then Flags.overLeader = lead end
-      endLap = Flags.overLeader and Flags.overLeader + (session.hasAdditionalLap and 2 or 1)
-      if endLap and session.hasAdditionalLap then
-        if lead and lead >= endLap - 1 then Flags.whiteLap = Flags.whiteLap or endLap - 1 end
-      elseif endLap then
-        Flags.whiteLap = Flags.whiteLap or Flags.overLeader
+    if not race then over = timed and Flags.timeSeen and left <= 0 end
+    local endLap, t
+    if race and timed then
+      local B = RecordSync.base
+      local send = leadI == 0
+      if lead and Flags.leadSeen == nil then
+        if B.lineKnown() then
+          local lc, lastMs = Clock.leadCross()
+          t, Flags.leadSeen = lc, lead
+          local bv = B.lineOn()
+          B.lineSet(bv, bv ~= 0 and lc or 0, false)
+          if bv == 1 or bv == 2 then
+            local before = session.hasAdditionalLap and lc > 0 and lastMs > 0 and Clock.leftAt(lc - lastMs) or nil
+            Flags.whiteLap = (before and before <= 0) and lead - 1 or lead
+          end
+        end
+      elseif lead and lead ~= Flags.leadSeen then
+        t, Flags.leadSeen = serverTimeMs(), lead
       end
+      local r = t and t > 0 and Clock.leftAt(t) or nil
+      if r and not Flags.overLeader then
+        local best = math.floor((Clock.bestMs and Clock.bestMs() or 0) / 1000)
+        local lv, la = B.lineOn()
+        if lv ~= 0 and la < t and r > 0 then
+          local v = (best > 0 and r < best) and 2 or 3
+          B.lineSet(v, t, send)
+          Flags.whiteLap = v == 2 and lead or nil
+          ac.log(string.format('race-control: extra lap by the adjustment of the time per lap - %d s left, flag %d', r, v))
+        elseif r <= 0 then
+          Flags.overLeader = (session.hasAdditionalLap and Flags.whiteLap and Flags.whiteLap < lead) and Flags.whiteLap or lead
+          if session.hasAdditionalLap and Flags.overLeader == lead then B.lineSet(1, t, send) end
+        elseif lv == 0 and not session.hasAdditionalLap and best > 0 and r < best then
+          Flags.whiteLap = lead
+          B.lineSet(1, t, send)
+        end
+      end
+      if Flags.overLeader then
+        if session.hasAdditionalLap then Flags.whiteLap = Flags.whiteLap or Flags.overLeader end
+        endLap = Flags.overLeader + (session.hasAdditionalLap and 1 or 0)
+      elseif Flags.whiteLap then endLap = Flags.whiteLap + 1 end
     elseif over then
       now = 'timeOver'
     elseif not timed and race and (session.laps or 0) > 0 and lead then
@@ -9803,9 +9879,15 @@ do
       if lead >= endLap - 1 then Flags.whiteLap = Flags.whiteLap or endLap - 1 end
     end
     if race then
-      if lead and endLap and lead >= endLap then now = 'raceOver'
+      if lead and endLap and lead >= endLap then
+        now = 'raceOver'
+        if not Flags.endMs then
+          local lc = Clock.leadCross()
+          Flags.endMs = (t and t > 0 and t) or (lc > 0 and lc) or serverTimeMs()
+        end
       elseif now ~= 'raceOver' then
         if Flags.whiteLap and (lineFrame or CarRead.num(car.lapCount) >= Flags.whiteLap or CarRead.isStaff(0)) then now = 'lastLap'
+        elseif was == 'lastLap' and not Flags.whiteLap then now = nil
         elseif over and not session.hasAdditionalLap and now == nil then now = 'timeOver' end
       end
       if now == 'lastLap' then Flags.whiteGot = true end
@@ -9826,6 +9908,12 @@ do
     return ss and ss.type == ac.SessionType.Race and ss.isTimedRace and ss.hasAdditionalLap
   end
   Clock.extraLapOn = Flags.extraLapOn
+  Clock.leadCross = function()
+    local _, i = leaderLaps()
+    if not i then return 0, 0 end
+    local _, _, last, _, ct = Lap.of(i)
+    return ct or 0, last or 0
+  end
   local START_LIGHTS_FROM = 22
   function Flags.startLights(car)
     if Start.phase then return nil end
@@ -9938,7 +10026,7 @@ do
   end
   sessionPart('flags', Flags, function()
     return { incidents = {}, own = 0, ownSince = SESSION_NONE, sentKind = 0, sentT = -1e9, cutN = 0, sentCut = 0, greenUntil = 0, lastGroup = SESSION_NONE,
-      sector = SESSION_NONE, lastLap = SESSION_NONE, ending = SESSION_NONE, overLeader = SESSION_NONE, whiteLap = SESSION_NONE, leadSeen = SESSION_NONE, whiteGot = false, prevPitlane = SESSION_NONE, prevSp = SESSION_NONE,
+      sector = SESSION_NONE, lastLap = SESSION_NONE, ending = SESSION_NONE, overLeader = SESSION_NONE, whiteLap = SESSION_NONE, leadSeen = SESSION_NONE, endMs = SESSION_NONE, whiteGot = false, prevPitlane = SESSION_NONE, prevSp = SESSION_NONE,
       timeSeen = false, hudT = 0, redSent = SESSION_NONE, redSentT = -1e9, redLocked = false, redWasUp = false, redSince = SESSION_NONE,
       redReceived = false, redPrevLane = SESSION_NONE, redSwaps = {}, mySwapMs = SESSION_NONE, restartUntil = SESSION_NONE, swapSentT = -1e9, turnAt = {}, pxAhead = SESSION_NONE, backNow = false,
       lightsSent = SESSION_NONE, lightsSentT = -1e9, redOver = false, redOverSince = SESSION_NONE, localYellow = false, giveBack = {},
@@ -11348,7 +11436,7 @@ do
       end
     end
     if added then seenSave() end
-    local arrival = race and Clock.endMs ~= nil
+    local arrival = race and Flags.endMs ~= nil
     if not race or arrival then table.sort(rows, arrival and arrivalOrder or bestOrder) end
     if race and not arrival and Clock.greenMs == nil and config.gridOrder then table.sort(rows, gridOrder) end
     local out
@@ -18107,7 +18195,7 @@ float4 main(PS_IN pin) {
       local ss = ac.getSession(Session.index)
       local over, endAt = false, nil
       if ss and ss.type == ac.SessionType.Race then
-        over, endAt = Clock.endMs ~= nil, Clock.endMs
+        over, endAt = Flags.endMs ~= nil, Flags.endMs
       elseif ss then
         local total = Clock.ms('total', ss)
         over, endAt = total ~= nil and total > 0 and Clock.ms(nil, ss) >= total, ss.durationMinutes * 60000
@@ -18141,13 +18229,8 @@ float4 main(PS_IN pin) {
         local mark = #secs == 1 and ('S' .. secs[1]) or #secs == 2 and ('S' .. secs[1] .. '/' .. secs[2]) or ('S' .. secs[1] .. '-' .. secs[#secs])
         return 'yellow', T.yellow, mark
       end
-      if sim.raceSessionType == ac.SessionType.Race and Clock.zeroed() then
-        local ss = ac.getSession(Session.index)
-        if not Flags.extraLapOn(ss) then return 'white', T.lastLap end
-        local lead = RaceTable.rows and RaceTable.rows[1]
-        local ct = lead and select(5, Lap.of(lead.index))
-        if ct and ct >= Clock.zeroMs(ss) then return 'white', T.lastLap end
-      end
+      local ss = ac.getSession(Session.index)
+      if sim.raceSessionType == ac.SessionType.Race and ss and ss.isTimedRace and Flags.whiteLap then return 'white', T.lastLap end
       return 'green', T.green
     end
     function Broadcast.standingsRight()
