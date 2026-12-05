@@ -116,7 +116,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = '',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V391 - 2026.12.05'
+local RC_VERSION = 'V392 - 2026.12.05'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1425,22 +1425,6 @@ end
 sessionPart('lock', Lock, function()
   return { reasons = { base = Lock.reasons.base, app = Lock.reasons.app } }
 end, { 'held', 'renewT', 'LOCK_SECONDS', 'RENEW_SECONDS' })
-ac.onCarJumped(0, function()
-  local tow = Session.phase == 'correndo' and not state.tow.sessionDue
-  for _, fn in ipairs(state.onJumped) do fn(tow) end
-  if not tow then
-    ac.log('race-control: car reset by the game in the phase ' .. tostring(Session.phase) .. ' of the session' .. (state.tow.sessionDue and
-      ' (the reset of the session)' or '') .. ': no rule')
-    return
-  end
-  if state.ui.clock <= state.tow.ownJumpUntil then
-    ac.log('race-control: car jumped (hold)')
-    return
-  end
-  state.list.jumped = true
-  if not state.list.prevInPit then state.tow.jumpPending = true end
-  ac.log('race-control: car jumped')
-end)
 ac.log('race-control: section=' .. tostring(__cfgSection__)
   .. ' mode=' .. config.mode
   .. ' physics.allowed=' .. tostring(physics.allowed())
@@ -25759,6 +25743,66 @@ do
     return true
   end
 end
+TeleportTest = { sid = nil, step = 0, sent = false, prevPitlane = nil, prevReset = nil, lastPos = nil, jumps = 0 }
+function TeleportTest.line(what)
+  local c = ac.getCar(0)
+  if not c then return end
+  local p = c.position
+  local last = TeleportTest.lastPos
+  local moved = (last and p) and math.sqrt((p.x - last.x) ^ 2 + (p.z - last.z) ^ 2) or -1
+  TeleportTest.lastPos = p and p:clone()
+  ac.log(string.format('race-control: teleport test: %s | step %d | clock %.3f | isInPitlane %s | isInPit %s | justJumped %s | resetCounter %s | %.1f km/h | moved %.2f m | onCarJumped %d',
+    what, TeleportTest.step, state.ui.clock, tostring(c.isInPitlane), tostring(c.isInPit), tostring(c.justJumped),
+    tostring(c.resetCounter), CarRead.num(c.speedKmh), moved, TeleportTest.jumps))
+end
+TeleportTest.steps = {
+  { 'pit -> track, physics.setCarPosition at AC_START_0', function()
+    local pos = GridPlace.node(1)
+    if not pos then return 'no AC_START_0' end
+    physics.setCarPosition(0, pos, nil)
+    return 'sent'
+  end, false },
+  { 'track -> pit, physics.teleportCarTo Pits', function() physics.teleportCarTo(0, ac.SpawnSet.Pits, true) return 'sent' end, true },
+  { 'pit -> track, physics.teleportCarTo Start', function() physics.teleportCarTo(0, ac.SpawnSet.Start, true) return 'sent' end, false },
+  { 'track -> pit, physics.setCarPenalty TeleportToPits 1 s', function() physics.setCarPenalty(ac.PenaltyType.TeleportToPits, 1) return 'sent' end, true },
+  { 'pit -> track, physics.setCarPosition at AC_START_1', function()
+    local pos = GridPlace.node(2)
+    if not pos then return 'no AC_START_1' end
+    physics.setCarPosition(0, pos, nil)
+    return 'sent'
+  end, false },
+  { 'track -> pit, ac.tryToTeleportToPits', function() return tostring(ac.tryToTeleportToPits(true)) end, true },
+}
+function TeleportTest.update()
+  if not CarRead.isTv(0) then return end
+  local T = TeleportTest
+  local c = ac.getCar(0)
+  if not c then return end
+  if T.sid ~= Session.id then
+    T.sid, T.step, T.sent = Session.id, 0, false
+    T.line('session ' .. tostring(Session.id) .. ' identified')
+  end
+  if c.justJumped or c.isInPitlane ~= T.prevPitlane or c.resetCounter ~= T.prevReset then T.line('change') end
+  T.prevPitlane, T.prevReset = c.isInPitlane, c.resetCounter
+  local cur = T.steps[T.step]
+  if T.sent and cur and c.isInPitlane == cur[3] then
+    T.sent = false
+    T.line('arrived')
+  elseif not T.sent then
+    local s = T.steps[T.step + 1]
+    if s then
+      T.step = T.step + 1
+      local ok, res = pcall(s[2])
+      T.sent = true
+      T.line(s[1] .. ': ' .. (ok and tostring(res) or 'error ' .. tostring(res)))
+    end
+  end
+end
+ac.onCarJumped(0, function()
+  if not CarRead.isTv(0) then return end
+  TeleportTest.jumps = TeleportTest.jumps + 1
+  TeleportTest.line('ac.onCarJumped')
+end)
 function script.update(dt)
   if not ServerGuard.check(dt) then return end
   local car = ac.getCar(0)
@@ -25838,6 +25882,7 @@ function script.update(dt)
   if CarRead.isStaff(0) then
     local lineFrame = lapCount > l.lastLap
     if lineFrame then l.lastLap = lapCount end
+    TeleportTest.update()
     Start.update(car)
     RcCommand.staff()
     Flags.update(car, lineFrame)
