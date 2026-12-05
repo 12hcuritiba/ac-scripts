@@ -116,7 +116,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = '',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V390 - 2026.12.05'
+local RC_VERSION = 'V391 - 2026.12.05'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -845,28 +845,28 @@ local function build(src)
     raceDriverSwapRequired = { 'driverSwap', 'raceRequired', nil, '' },
     wrongDriverSeconds = { 'driverSwap', 'wrongDriverSeconds', nil, '120' },
     swapWindowStartMinutes = { 'driverSwap', 'swapStartMinutes', nil, 0 }, swapWindowEndMinutes = { 'driverSwap', 'swapEndMinutes', nil, 0 },
-    swapFuel = { 'driverSwap', 'fuelSwapPenalty', nil, 'NONE' }, swapEarly = { 'driverSwap', 'earlyExitPenalty', nil, 'SG10' },
+    swapFuel = { 'driverSwap', 'fuelSwapPenalty', nil, '' }, swapEarly = { 'driverSwap', 'earlyExitPenalty', nil, '' },
     swapEarlyFactor = { 'driverSwap', 'earlyExitFactor', nil, 2 },
     pitStopsEnabled = { 'pitStops', 'enabled', nil, 0 },
     practicePitStopsRequired = { 'pitStops', 'practiceRequired', nil, 0 }, qualifyPitStopsRequired = { 'pitStops', 'qualifyRequired', nil, 0 },
     racePitStopsRequired = { 'pitStops', 'raceRequired', nil, 0 },
     pitStopOrder = { 'pitStops', 'order', nil, 'F<TR>' }, pitStopMode = { 'pitStops', 'mode', nil, 'AUTO' },
     pitWindowStartMinutes = { 'pitWindow', 'pitStartMinutes', nil, 0 }, pitWindowEndMinutes = { 'pitWindow', 'pitEndMinutes', nil, 0 },
-    pitWindowOutside = { 'pitWindow', 'outsidePenalty', nil, 'DT1' }, pitWindowInvalid = { 'pitWindow', 'invalidPenalty', nil, 'SG80' },
+    pitWindowOutside = { 'pitWindow', 'outsidePenalty', nil, '' }, pitWindowInvalid = { 'pitWindow', 'invalidPenalty', nil, '' },
     practiceClosedSeconds = { 'pitExit', 'practiceSeconds', nil, 60 }, qualifyClosedSeconds = { 'pitExit', 'qualifySeconds', nil, 120 },
     raceClosedSeconds = { 'pitExit', 'raceSeconds', nil, 60 },
-    practicePenalty = { 'pitExit', 'practice', nil, 'REPRIMAND' }, qualifyPenalty = { 'pitExit', 'qualify', nil, 'DSQ' },
-    racePenalty = { 'pitExit', 'race', nil, 'SG10' },
+    practicePenalty = { 'pitExit', 'practice', nil, '' }, qualifyPenalty = { 'pitExit', 'qualify', nil, '' },
+    racePenalty = { 'pitExit', 'race', nil, '' },
     pitSpeedLimit = { 'pitSpeed', 'limit', nil, 60 }, pitSpeedTolerance = { 'pitSpeed', 'tolerance', nil, 2 },
     pitSpeedDeadlineLaps = { 'pitSpeed', 'deadlineLaps', nil, 1 },
     holdShortSeconds = { 'stopAndGo', 'holdShort', nil, 45 }, holdLongSeconds = { 'stopAndGo', 'holdLong', nil, 90 },
     dsqBlackFlagLaps = { 'dsq', 'blackFlagLaps', nil, 3 },
-    practiceSlowdownUnpaidPenalty = { 'slowdown', 'practiceUnpaid', nil, 'DT' },
-    qualifySlowdownUnpaidPenalty = { 'slowdown', 'qualifyUnpaid', nil, 'DT' },
-    raceSlowdownUnpaidPenalty = { 'slowdown', 'raceUnpaid', nil, 'DT' },
+    practiceSlowdownUnpaidPenalty = { 'slowdown', 'practiceUnpaid', nil, '' },
+    qualifySlowdownUnpaidPenalty = { 'slowdown', 'qualifyUnpaid', nil, '' },
+    raceSlowdownUnpaidPenalty = { 'slowdown', 'raceUnpaid', nil, '' },
     cutSpinAngle = { 'slowdown', 'spinAngle', nil, 90 },
-    dtUnpaid = { 'postRace', 'dtUnpaid', nil, 'DT20' }, stopAndGoUnpaid = { 'postRace', 'stopAndGoUnpaid', nil, 'DT20' },
-    swapMissing = { 'postRace', 'swapMissing', nil, 'DSQ' }, pitStopsMissing = { 'postRace', 'pitStopsMissing', nil, 'DSQ' },
+    dtUnpaid = { 'postRace', 'dtUnpaid', nil, '' }, stopAndGoUnpaid = { 'postRace', 'stopAndGoUnpaid', nil, '' },
+    swapMissing = { 'postRace', 'swapMissing', nil, '' }, pitStopsMissing = { 'postRace', 'pitStopsMissing', nil, '' },
   }
   local THEMES = { control = 1, cockpit = 1, event = 1, roles = 1, staffPits = 1, kmr = 1, base = 1, driverSwap = 1, pitStops = 1,
     pitWindow = 1, pitExit = 1, pitSpeed = 1, dsq = 1, slowdown = 1, stopAndGo = 1, postRace = 1 }
