@@ -31,7 +31,7 @@
 -- ============================================================================================================
 local cfg = ac.configValues({
   control = '', cockpit = '', event = '', roles = '', staffPits = '', kmr = '', base = '', driverSwap = '', pitStops = '',
-  pitWindow = '', pitExit = '', pitSpeed = '', dsq = '', slowdown = '',
+  pitWindow = '', pitExit = '', pitSpeed = '', dsq = '', slowdown = '', postRace = '',
   announce = 0,
   penaltyMode = 'CSP',
   forceCockpit = 0,
@@ -75,7 +75,6 @@ local cfg = ac.configValues({
   swapFuel = 'NONE',
   swapEarly = 'SG10',
   swapEarlyFactor = 2,
-  swapMissing = 'DSQ',
   pitWindowStartMinutes = 0,
   pitWindowEndMinutes = 0,
   pitWindowOutside = 'DT1',
@@ -84,7 +83,6 @@ local cfg = ac.configValues({
   practicePitStopsRequired = 0,
   qualifyPitStopsRequired = 0,
   racePitStopsRequired = 0,
-  pitStopsMissing = 'DSQ',
   practiceClosedSeconds = 60,
   qualifyClosedSeconds = 120,
   raceClosedSeconds = 60,
@@ -108,13 +106,17 @@ local cfg = ac.configValues({
   repairFormula = '',
   damage = '',
   dsqBlackFlagLaps = 3,
+  dtUnpaid = 'DT20',
+  stopAndGoUnpaid = 'DT20',
+  swapMissing = 'DSQ',
+  pitStopsMissing = 'DSQ',
   cutZones = '',
   practiceSlowdownUnpaidPenalty = 'DT',
   qualifySlowdownUnpaidPenalty = 'DT',
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V388 - 2026.12.04'
+local RC_VERSION = 'V389 - 2026.12.05'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -844,11 +846,10 @@ local function build(src)
     wrongDriverSeconds = { 'driverSwap', 'wrongDriverSeconds', nil, '120' },
     swapWindowStartMinutes = { 'driverSwap', 'swapStartMinutes', nil, 0 }, swapWindowEndMinutes = { 'driverSwap', 'swapEndMinutes', nil, 0 },
     swapFuel = { 'driverSwap', 'fuelSwapPenalty', nil, 'NONE' }, swapEarly = { 'driverSwap', 'earlyExitPenalty', nil, 'SG10' },
-    swapEarlyFactor = { 'driverSwap', 'earlyExitFactor', nil, 2 }, swapMissing = { 'driverSwap', 'missingPenalty', nil, 'DSQ' },
+    swapEarlyFactor = { 'driverSwap', 'earlyExitFactor', nil, 2 },
     pitStopsEnabled = { 'pitStops', 'enabled', nil, 0 },
     practicePitStopsRequired = { 'pitStops', 'practiceRequired', nil, 0 }, qualifyPitStopsRequired = { 'pitStops', 'qualifyRequired', nil, 0 },
     racePitStopsRequired = { 'pitStops', 'raceRequired', nil, 0 },
-    pitStopsMissing = { 'pitStops', 'missingPenalty', nil, 'DSQ' },
     pitStopOrder = { 'pitStops', 'order', nil, 'F<TR>' }, pitStopMode = { 'pitStops', 'mode', nil, 'AUTO' },
     pitWindowStartMinutes = { 'pitWindow', 'pitStartMinutes', nil, 0 }, pitWindowEndMinutes = { 'pitWindow', 'pitEndMinutes', nil, 0 },
     pitWindowOutside = { 'pitWindow', 'outsidePenalty', nil, 'DT1' }, pitWindowInvalid = { 'pitWindow', 'invalidPenalty', nil, 'SG80' },
@@ -864,9 +865,11 @@ local function build(src)
     qualifySlowdownUnpaidPenalty = { 'slowdown', 'qualifyUnpaid', nil, 'DT' },
     raceSlowdownUnpaidPenalty = { 'slowdown', 'raceUnpaid', nil, 'DT' },
     cutSpinAngle = { 'slowdown', 'spinAngle', nil, 90 },
+    dtUnpaid = { 'postRace', 'dtUnpaid', nil, 'DT20' }, stopAndGoUnpaid = { 'postRace', 'stopAndGoUnpaid', nil, 'DT20' },
+    swapMissing = { 'postRace', 'swapMissing', nil, 'DSQ' }, pitStopsMissing = { 'postRace', 'pitStopsMissing', nil, 'DSQ' },
   }
   local THEMES = { control = 1, cockpit = 1, event = 1, roles = 1, staffPits = 1, kmr = 1, base = 1, driverSwap = 1, pitStops = 1,
-    pitWindow = 1, pitExit = 1, pitSpeed = 1, dsq = 1, slowdown = 1, stopAndGo = 1 }
+    pitWindow = 1, pitExit = 1, pitSpeed = 1, dsq = 1, slowdown = 1, stopAndGo = 1, postRace = 1 }
   local FIELDS = { kmr = { points = 1, ratingDsq = 1, pitSpeed = 1 }, base = { realName = 1, offline = 1, downMax = 1, downPractice = 1, persist = 1, read = 1 },
     control = { loop = 1 }, driverSwap = { unconfirmedSeconds = 1 }, roles = { watch = 1 }, staffPits = { org = 1, tv = 1 },
     stopAndGo = { mode = 1, secondsPerDT = 1, maxDT = 1, deadlineLaps = 1, returnSeconds = 1 } }
@@ -998,7 +1001,7 @@ local function build(src)
     return zones
   end
   local STOP_AND_GO = structKey('stopAndGo', { mode = 'HOLD', secondsPerDT = 30, maxDT = 7, deadlineLaps = 1,
-    returnSeconds = 0, holdShort = 45, holdLong = 90, unservedDT = 20 })
+    returnSeconds = 0, holdShort = 45, holdLong = 90 })
   local TOW_RULE = { mode = 'TOW', towSeconds = 120, repairFactor = 1.5 }
   local QUALIFY_RULE = { mode = 'END', towSeconds = 0, repairFactor = 0 }
   local REPAIR_FORMULA = structKey('repairFormula', { baseSeconds = 180, weightEngine = 1.0, weightSuspension = 0.5,
@@ -1026,7 +1029,8 @@ local function build(src)
     sgMaxDT = STOP_AND_GO.maxDT,
     sgDeadlineLaps = STOP_AND_GO.deadlineLaps,
     sgReturnSeconds = STOP_AND_GO.returnSeconds,
-    sgUnservedDT = STOP_AND_GO.unservedDT,
+    dtUnpaid = rule(K('dtUnpaid'), -1),
+    stopAndGoUnpaid = rule(K('stopAndGoUnpaid'), -1),
     wrongDriver = tonumber(K('wrongDriverSeconds')),
     dsqBlackFlagLaps = math.max(math.floor(tonumber(K('dsqBlackFlagLaps')) or 3), 1),
     pitStopOrder = tostring(K('pitStopOrder') or 'F<TR>'),
@@ -1357,7 +1361,7 @@ sessionPart('state', state, function()
     postRed = SESSION_NONE, rcCommands = {}, pitService = SESSION_NONE, repair = { class = 'normal' }, slowdowns = {}, rcOut = {}, lapOut = {},
     dsqFlagPutBack = SESSION_NONE, code80 = SESSION_NONE, code80Ended = false, hold = SESSION_NONE, pit = { done = false, missed = false },
     redFlag = SESSION_NONE, restart = SESSION_NONE, lights = SESSION_NONE, redTow = SESSION_NONE, redFuelOk = false, redCommitted = SESSION_NONE,
-    pitPaid = SESSION_NONE, menuFreeUntil = SESSION_NONE,
+    menuFreeUntil = SESSION_NONE,
     timeEarly = SESSION_NONE, timeDiff = SESSION_NONE,
   }
 end, { 'onJumped', 'ui', 'chat', 'swap', 'list', 'tow', 'sessionParts', 'kmrAdmin', 'dsqOn', 'formationStart', 'formationAbort', 'formationPitHeld', 'formationRestartGreen', 'directionAnswer', 'outDirty' })
@@ -5866,10 +5870,21 @@ function Rules.raceEndTime(car)
   local l = state.list
   if #l.items == 0 then return end
   Rules.endTimeDone = true
+  for _, it in ipairs(l.items) do
+    local sgItemHere = it.kind:sub(1, 2) == 'SG'
+    if (sgItemHere and config.stopAndGoUnpaid or config.dtUnpaid).penalty == 'DSQ' then
+      local why = Rules.itemReasonLog(it)
+      carDsq(1, sgItemHere and TEXTS.dsqSgReason or TEXTS.dsqDtReason, nil, why ~= '' and why or nil, true)
+      ac.log('race-control: race over with a penalty pending: DSQ by the key postRace')
+      return
+    end
+  end
   local total, what = 0, {}
   for _, it in ipairs(l.items) do
     local sgItemHere = it.kind:sub(1, 2) == 'SG'
-    local seconds = config.sgUnservedDT + (sgItemHere and sgSeconds(it) or 0)
+    local r = sgItemHere and config.stopAndGoUnpaid or config.dtUnpaid
+    local extra = (r.penalty == 'DT' and config.sgSecondsPerDT + math.max(r.param, 0)) or tonumber(r.penalty) or 0
+    local seconds = (sgItemHere and sgSeconds(it) or config.sgSecondsPerDT) + extra
     local sgWhy = sgItemHere and Rules.sgWhy(it, true) or ''
     local why = sgItemHere and (string.format(TEXTS.rc.sgSeconds, sgSeconds(it)) .. (sgWhy ~= '' and (' - ' .. sgWhy) or ''))
       or reasonLog(it.cat)
@@ -6045,29 +6060,8 @@ function Rules.line(viaPit, g, lapCount)
   local startHeld = state.formationPitHeld ~= nil and state.formationPitHeld()
   local frozen = (state.code80 ~= nil and config.code80Freeze) or state.redFlag ~= nil or state.restart ~= nil or startHeld
   if viaPit then
-    if state.code80 and l.items[1] then
-      ac.log('race-control: pit pass during CODE-80, nothing paid')
-    elseif startHeld and l.items[1] then
-      ac.log('race-control: pit pass with the pit of the start closed, nothing paid')
-    elseif state.redFlag and not state.redCommitted and l.items[1] then
-      ac.log('race-control: pit pass with the red flag, nothing paid')
-    elseif l.wrong and l.items[1] then
-      ac.log('race-control: pit pass by another driver, nothing paid')
-    elseif state.pitPassReverse and l.items[1] then
-      ac.log('race-control: pit pass entered the wrong way, nothing paid')
-    elseif PitStops.pass and PitStops.pass.stopped and l.items[1] and l.items[1].kind:sub(1, 2) ~= 'SG' then
-      ac.log('race-control: pit pass with a stop at the pit place: the drive-through is not served')
-    elseif not l.jumped then
-      local head = l.items[1]
-      if head and head.kind:sub(1, 2) == 'SG' then
-        if not frozen and head.expireLap <= l.curLap - 1 and applyExpiredDSQ({ head }, true) then return end
-      elseif head then
-        listRemove(head)
-        state.pitPaid = head
-        PitStops.notePaid(head.cat .. ' DT')
-        rcLog(TEXTS.rc.dtServed, string.format(TEXTS.dtServedWhy, reasonLog(head.cat), math.max(head.laps, 0)))
-      end
-    end
+    local p = PitStops.pass
+    if p and p.mark and state.redFlag and state.redCommitted then p.redLine = true end
   elseif not frozen then
     local completedLap = l.curLap - 1
     local expired = {}
@@ -6092,6 +6086,48 @@ function Rules.line(viaPit, g, lapCount)
     listDump()))
   Rules.finalize()
 end
+function Rules.pitExit(p)
+  local l = state.list
+  if not p then return end
+  local startHeld = state.formationPitHeld ~= nil and state.formationPitHeld()
+  local frozen = (state.code80 ~= nil and config.code80Freeze) or state.redFlag ~= nil or state.restart ~= nil or startHeld
+  local sg = sgItem()
+  if sg and not l.jumped and not frozen and not Lap.over and sg.expireLap <= l.curLap - 1 and applyExpiredDSQ({ sg }, true) then return end
+  local mark = p.mark
+  p.mark = nil
+  local head
+  for _, it in ipairs(l.items) do
+    if it.id == mark then head = it end
+  end
+  if not head or head.kind:sub(1, 2) == 'SG' then return end
+  local annul, kmh = PitStops.speedAnnul()
+  if state.code80 then
+    ac.log('race-control: pit pass during CODE-80, nothing paid')
+  elseif startHeld then
+    ac.log('race-control: pit pass with the pit of the start closed, nothing paid')
+  elseif state.redFlag and not state.redCommitted and not p.redLine then
+    ac.log('race-control: pit pass with the red flag, nothing paid')
+  elseif l.wrong then
+    ac.log('race-control: pit pass by another driver, nothing paid')
+  elseif state.pitPassReverse then
+    ac.log('race-control: pit pass entered the wrong way, nothing paid')
+  elseif p.stopped then
+    ac.log('race-control: pit pass with a stop at the pit place: the drive-through is not served')
+  elseif l.jumped then
+    ac.log('race-control: pit pass after a teleport, nothing paid')
+  elseif annul then
+    ac.log(string.format('race-control: pit pass above the KMR limit: %s DT not served', head.cat))
+    rcLog(TEXTS.rc.dtNotServed, string.format('%s - pit lane speeding %.1f km/h', head.cat, kmh))
+    showNotice(TEXTS.rcTitle, TEXTS.pitSpeedNotPaid)
+  elseif Lap.over then
+    ac.log('race-control: pit lane left after the chequered flag of this car, nothing paid')
+  else
+    listRemove(head)
+    PitStops.notePaid(head.cat .. ' DT')
+    rcLog(TEXTS.rc.dtServed, string.format(TEXTS.dtServedWhy, reasonLog(head.cat), math.max(p.markLaps or head.laps, 0)))
+    Rules.finalize()
+  end
+end
 RecordSync.restorers.penalties = function(body, seq)
   local l = state.list
   if seq < l.seq then
@@ -6113,8 +6149,10 @@ function Rules.keepDsq(source)
   ac.log('race-control: DSQ kept from the car record (' .. source .. ')')
 end
 function Rules.overdue()
+  local p = PitStops.pass
+  local mark = p and p.mark
   for _, it in ipairs(state.list.items) do
-    if it.laps < 0 then return true end
+    if it.laps < 0 and it.id ~= mark then return true end
   end
   return false
 end
@@ -7809,9 +7847,9 @@ do
     ac.log(string.format('race-control: %s: the payment of the stop & go served in this pass (%s) is annulled', why, p.sgPaid.cat))
     showNotice(TEXTS.rcTitle, TEXTS.sgAnnulled)
   end
-  local function sgBack(why)
+  local function sgBack(why, chequered)
     local p = PitStops.pass
-    if not (p and p.sgPaid and p.sgServiced) then return end
+    if not (p and p.sgPaid and (p.sgServiced or chequered)) then return end
     local sg = p.sgPaid
     p.sgPaid, p.sgServiced, p.sgParked = nil, nil, nil
     local l = state.list
@@ -7820,6 +7858,11 @@ do
     table.insert(l.items, 1, sg)
     if #l.items > 0 and not l.owner then l.owner = nameCode(ac.getDriverName(0)) end
     listSave()
+    if chequered then
+      ac.log(string.format('race-control: %s with the stop & go served in this pass (%s): not paid', why, sg.cat))
+      state.ui.lastSeq = state.list.seq
+      return
+    end
     ac.log(string.format('race-control: %s with a service after the stop & go served (%s): the stop & go applies again', why, sg.cat))
     rcLog(TEXTS.rc.sgServiced, sg.cat)
     Rules.finalize()
@@ -7829,6 +7872,7 @@ do
   local function raceEnd(car)
     if PitStops.endChecked or sim.raceSessionType ~= ac.SessionType.Race or not car.isRaceFinished or CarRead.isStaff(0) then return end
     PitStops.endChecked = true
+    sgBack('chequered flag in the pit lane', true)
     local req = config.swapRequiredNow() or 0
     if config.swapOn() and req > 0 and SwapRecord.validNow() < req and not windowAfterEnd(PitStops.window()) then
       local why = string.format(TEXTS.swapsMissingDsq, SwapRecord.validNow(), req)
@@ -7897,8 +7941,11 @@ do
         ac.log('race-control: pit lane entered the wrong way: no stop, no payment, no line until it is left the right way')
         rcLog(TEXTS.rc.wrongWay, TEXTS.pitReverseLog)
       end
+      local head = state.list.items[1]
+      if head and not state.list.jumped and not state.pitPassReverse then PitStops.pass.mark, PitStops.pass.markLaps = head.id, head.laps end
     end
     if not inPit and PitStops.wasInPitlane then
+      Rules.pitExit(PitStops.pass)
       local cp = PitStops.pass
       if cp and cp.stop and not Rules.dsqOn() then
         local req = config.stopsRequired()
@@ -7924,6 +7971,7 @@ do
         end
       end
       sgBack('left the pit lane')
+      if Lap.over then sgBack('pit lane left after the chequered flag', true) end
       closePass()
       notOut(false)
       PitStops.passInWindow = false
@@ -8489,6 +8537,7 @@ end
 local PitSpeed = {}
 sessionPart('pitSpeed', PitSpeed, function() return { entryLap = SESSION_NONE, over = false, annul = false, maxKmh = 0, afterJump = false } end)
 state.onJumped[#state.onJumped + 1] = function() PitSpeed.afterJump = true end
+PitStops.speedAnnul = function() return PitSpeed.annul, PitSpeed.maxKmh end
 function PitSpeed.update(car, inPit, lapCount)
   if PitSpeed.afterJump and CarRead.num(car.speedKmh) < 1 then PitSpeed.afterJump = false end
   local measured = not PitSpeed.afterJump
@@ -8515,8 +8564,6 @@ function PitSpeed.update(car, inPit, lapCount)
   end
   local entryLap = PitSpeed.entryLap
   PitSpeed.entryLap = nil
-  local paid = state.pitPaid
-  state.pitPaid = nil
   local over, annul = PitSpeed.over, PitSpeed.annul
   if not (over or annul) then return end
   local lost = math.max(lapCount - (entryLap or lapCount), 0)
@@ -8528,12 +8575,6 @@ function PitSpeed.update(car, inPit, lapCount)
     return
   end
   local before = listDump()
-  if paid and annul then
-    listAdd(paid.cat, math.max(paid.laps - lost, 0))
-    ac.log(string.format('race-control: pit pass above the KMR limit: %s DT paid in this pass does not count', paid.cat))
-    rcLog(TEXTS.rc.dtNotServed, string.format('%s - pit lane speeding %.1f km/h', paid.cat, speed))
-    showNotice(TEXTS.rcTitle, TEXTS.pitSpeedNotPaid)
-  end
   if not over then
     Rules.finalize()
     return
@@ -11242,7 +11283,7 @@ do
       flag(p and p.stopped), p and p.stop or 0, text(p and p.raceFlag), text(p and p.driverFlag), text(p and p.service),
       text(p and table.concat(p.paid, ';')), p and p.sgPaid and Rules.itemEncode(p.sgPaid) or '',
       flag(p and p.sgServiced), flag(p and p.sgParked), flag(sw.passSwap) .. flag(sw.passSwapValid) .. flag(sw.passVoided),
-      state.pitPaid and Rules.itemEncode(state.pitPaid) or '', flag(PitSpeed.over) .. flag(PitSpeed.annul), math.floor(PitSpeed.maxKmh),
+      '', flag(PitSpeed.over) .. flag(PitSpeed.annul), math.floor(PitSpeed.maxKmh),
       PitSpeed.entryLap and math.max(lapNow - PitSpeed.entryLap, 0) or -1, flag(state.list.jumped),
       flag(Flags.redReceived), flag(state.redCommitted), math.floor(TrackList.frozenSince or 0), lapNow, flag(PitStops.passInStopWindow),
       flag(p and p.validService) }
@@ -11253,7 +11294,7 @@ do
     cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7] = p, p and p.id, PitStops.line, p and p.entryMs, p and p.jumped, p and p.stopped, p and p.stop
     cur[8], cur[9], cur[10], cur[11], cur[12] = p and p.raceFlag, p and p.driverFlag, p and p.service, p and #p.paid, p and p.sgPaid
     cur[13], cur[14], cur[15], cur[16], cur[17] = p and p.sgServiced, p and p.sgParked, sw.passSwap, sw.passSwapValid, sw.passVoided
-    cur[18], cur[19], cur[20], cur[21], cur[22] = state.pitPaid, PitSpeed.over, PitSpeed.annul, PitSpeed.entryLap, Lap.count
+    cur[18], cur[19], cur[20], cur[21], cur[22] = nil, PitSpeed.over, PitSpeed.annul, PitSpeed.entryLap, Lap.count
     cur[23], cur[24], cur[25], cur[26], cur[27] = state.list.jumped, Flags.redReceived, state.redCommitted, TrackList.frozenSince, PitStops.passInStopWindow
     cur[28] = p and p.validService
     local any = false
@@ -11303,7 +11344,6 @@ do
       validService = f[25] == '1' or nil, restored = true }
     local sw = state.swap
     sw.passSwap, sw.passSwapValid, sw.passVoided = f[14]:sub(1, 1) == '1', f[14]:sub(2, 2) == '1', f[14]:sub(3, 3) == '1'
-    state.pitPaid = Rules.itemDecode(f[15], shift)
     PitSpeed.over, PitSpeed.annul, PitSpeed.maxKmh = f[16]:sub(1, 1) == '1', f[16]:sub(2, 2) == '1', tonumber(f[17]) or 0
     local lines = tonumber(f[18]) or -1
     PitSpeed.entryLap = lines >= 0 and Lap.count - lines or nil
