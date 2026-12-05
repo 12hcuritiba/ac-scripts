@@ -116,7 +116,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = '',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V392 - 2026.12.05'
+local RC_VERSION = 'V393 - 2026.12.05'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1323,7 +1323,6 @@ local state = {
     lastRead = nil,
     collisionUntil = -1,
     jumpPending = false,
-    ownJumpUntil = -1,
     repairDone = false,
     prevRepairing = false,
   },
@@ -1373,7 +1372,7 @@ end)
 sessionPart('chat', state.chat, function() return { queue = {} } end, { 'seq', 'stamp' })
 sessionPart('ui', state.ui, function() return { notice = SESSION_NONE, lastSeq = 0 } end, { 'clock' })
 sessionPart('tow', state.tow, function()
-  return { damage = SESSION_NONE, lastRead = SESSION_NONE, collisionUntil = -1, jumpPending = false, ownJumpUntil = -1, repairDone = false, prevRepairing = false,
+  return { damage = SESSION_NONE, lastRead = SESSION_NONE, collisionUntil = -1, jumpPending = false, repairDone = false, prevRepairing = false,
     sessionDue = false }
 end)
 sessionPart('swap', state.swap, function()
@@ -1425,6 +1424,31 @@ end
 sessionPart('lock', Lock, function()
   return { reasons = { base = Lock.reasons.base, app = Lock.reasons.app } }
 end, { 'held', 'renewT', 'LOCK_SECONDS', 'RENEW_SECONDS' })
+Teleport = { jumped = false, prevJust = false, own = false }
+function Teleport.frame(car)
+  local just = car.justJumped == true
+  Teleport.jumped = just or Teleport.prevJust
+  Teleport.prevJust = just
+  Teleport.own = false
+end
+ac.onCarJumped(0, function()
+  local tow = Session.phase == 'correndo' and not state.tow.sessionDue
+  for _, fn in ipairs(state.onJumped) do fn(tow) end
+  local own = Teleport.own
+  Teleport.own = false
+  if not tow then
+    ac.log('race-control: car reset by the game in the phase ' .. tostring(Session.phase) .. ' of the session' .. (state.tow.sessionDue and
+      ' (the reset of the session)' or '') .. ': no rule')
+    return
+  end
+  if own then
+    ac.log('race-control: car jumped (hold)')
+    return
+  end
+  state.list.jumped = true
+  if not state.list.prevInPit then state.tow.jumpPending = true end
+  ac.log('race-control: car jumped')
+end)
 ac.log('race-control: section=' .. tostring(__cfgSection__)
   .. ' mode=' .. config.mode
   .. ' physics.allowed=' .. tostring(physics.allowed())
@@ -1684,14 +1708,13 @@ end
 end
 CarRead.motion = { x = nil, z = nil, dx = 0, dz = 0, dist = 0 }
 do
-local MOTION_JUMP_M = 50
 local TRACK_PROBE_M = 10
 function CarRead.updateMotion(car)
   local m, p = CarRead.motion, car.position
   if m.x then
     m.dx, m.dz = p.x - m.x, p.z - m.z
     m.dist = math.sqrt(m.dx * m.dx + m.dz * m.dz)
-    if m.dist > MOTION_JUMP_M then m.dx, m.dz, m.dist = 0, 0, 0 end
+    if Teleport.jumped then m.dx, m.dz, m.dist = 0, 0, 0 end
   end
   m.x, m.z = p.x, p.z
 end
@@ -1726,6 +1749,7 @@ function CarRead.slipAngle(car)
   return math.deg(math.acos(math.min(math.max((v.x * l.x + v.z * l.z) / (vn * ln), -1), 1)))
 end
 function CarRead.spinning(car)
+  if Teleport.jumped then return false end
   local angle = CarRead.slipAngle(car)
   return car.speedKmh > 5 and angle ~= nil and angle > config.cutSpinAngle
 end
@@ -3628,7 +3652,7 @@ function PitRecord.load()
   if key == Record.key() then PitRecord.box, PitRecord.boxLap = on == '1', tonumber(lap) else PitRecord.box, PitRecord.boxLap = false, 0 end
 end
 startHold = function(seconds, text, cause)
-  state.tow.ownJumpUntil = state.ui.clock + 2
+  Teleport.own = true
   physics.setCarPenalty(TELEPORT_TO_PITS, seconds)
   state.hold = { untilMs = serverTimeMs() + seconds * 1000, text = text, cause = cause }
   PitRecord.save()
@@ -7171,7 +7195,7 @@ do
       newPresence('session', true)
       return
     end
-    local cause = Rules.dsqOn() and 'dsq' or (state.hold or state.ui.clock <= state.tow.ownJumpUntil) and 'held'
+    local cause = Rules.dsqOn() and 'dsq' or (state.hold or Teleport.own) and 'held'
       or state.repair.class == 'beyond' and 'broken' or state.list.prevInPit and 'place' or 'tow'
     newPresence('teleport ' .. cause, true)
     PitControl.practiceReset = sim.raceSessionType == ac.SessionType.Practice and (config.tow[sim.raceSessionType] or {}).mode == 'RESET'
@@ -8981,7 +9005,7 @@ do
   local MENU_FREE_MINUTES = 5
   local MENU_MAX_MINUTES = 60
   function RcCommand.toPits()
-    state.tow.ownJumpUntil = state.ui.clock + 2
+    Teleport.own = true
     state.list.jumped = true
     physics.teleportCarTo(0, ac.SpawnSet.Pits, true)
   end
@@ -9806,7 +9830,7 @@ do
     local entered = car.isInPitlane and Flags.redPrevLane == false
     Flags.redPrevLane = car.isInPitlane
     if entered and not Flags.redReceived and not grace and not car.isInPit and not state.list.jumped
-        and state.ui.clock > (state.tow.ownJumpUntil or 0) then
+        and not Teleport.jumped then
       ac.log('race-control: pit entry with the red flag not received at the line: stop & go ' .. cfg.redNoLineSG .. ' s')
       Rules.sgAddSeconds(cfg.redNoLineSG, TEXTS.redNoLineSG, 'RL')
     end
@@ -12040,7 +12064,7 @@ local function onPitViolation(car, r)
   end
   ac.log(string.format('race-control: pit car.index=%d sessionID=%d %s', car.index, car.sessionID, r.penalty))
 end
-local function checkPitExit(i, closed, r, dt)
+local function checkPitExit(i, closed, r)
   local car = ac.getCar(i)
   if not car or not car.isConnected then
     state.prevInPitlane[i] = nil
@@ -12050,16 +12074,14 @@ local function checkPitExit(i, closed, r, dt)
   local was = state.prevInPitlane[i]
   state.prevInPitlane[i] = inPitlane
   if was == true and inPitlane == false then
-    local m = CarRead.motion
-    local jumped = i == 0 and (m.dist == 0 or m.dist > CarRead.num(car.speedKmh) / 3.6 * dt * 1.5 + 1)
+    local jumped = i == 0 and Teleport.jumped
     if i == 0 and state.pitExitDriven ~= not jumped then
       state.pitExitDriven = not jumped
       PitRecord.save()
     end
     if not closed then return end
     if jumped then
-      ac.log(string.format('race-control: pit lane left without driving (%.1f m in the frame at %.0f km/h): not an exit',
-        m.dist, CarRead.num(car.speedKmh)))
+      ac.log('race-control: pit lane left without driving (a jump of the car): not an exit')
       return
     end
     onPitViolation(car, r)
@@ -25743,71 +25765,12 @@ do
     return true
   end
 end
-TeleportTest = { sid = nil, step = 0, sent = false, prevPitlane = nil, prevReset = nil, lastPos = nil, jumps = 0 }
-function TeleportTest.line(what)
-  local c = ac.getCar(0)
-  if not c then return end
-  local p = c.position
-  local last = TeleportTest.lastPos
-  local moved = (last and p) and math.sqrt((p.x - last.x) ^ 2 + (p.z - last.z) ^ 2) or -1
-  TeleportTest.lastPos = p and p:clone()
-  ac.log(string.format('race-control: teleport test: %s | step %d | clock %.3f | isInPitlane %s | isInPit %s | justJumped %s | resetCounter %s | %.1f km/h | moved %.2f m | onCarJumped %d',
-    what, TeleportTest.step, state.ui.clock, tostring(c.isInPitlane), tostring(c.isInPit), tostring(c.justJumped),
-    tostring(c.resetCounter), CarRead.num(c.speedKmh), moved, TeleportTest.jumps))
-end
-TeleportTest.steps = {
-  { 'pit -> track, physics.setCarPosition at AC_START_0', function()
-    local pos = GridPlace.node(1)
-    if not pos then return 'no AC_START_0' end
-    physics.setCarPosition(0, pos, nil)
-    return 'sent'
-  end, false },
-  { 'track -> pit, physics.teleportCarTo Pits', function() physics.teleportCarTo(0, ac.SpawnSet.Pits, true) return 'sent' end, true },
-  { 'pit -> track, physics.teleportCarTo Start', function() physics.teleportCarTo(0, ac.SpawnSet.Start, true) return 'sent' end, false },
-  { 'track -> pit, physics.setCarPenalty TeleportToPits 1 s', function() physics.setCarPenalty(ac.PenaltyType.TeleportToPits, 1) return 'sent' end, true },
-  { 'pit -> track, physics.setCarPosition at AC_START_1', function()
-    local pos = GridPlace.node(2)
-    if not pos then return 'no AC_START_1' end
-    physics.setCarPosition(0, pos, nil)
-    return 'sent'
-  end, false },
-  { 'track -> pit, ac.tryToTeleportToPits', function() return tostring(ac.tryToTeleportToPits(true)) end, true },
-}
-function TeleportTest.update()
-  if not CarRead.isTv(0) then return end
-  local T = TeleportTest
-  local c = ac.getCar(0)
-  if not c then return end
-  if T.sid ~= Session.id then
-    T.sid, T.step, T.sent = Session.id, 0, false
-    T.line('session ' .. tostring(Session.id) .. ' identified')
-  end
-  if c.justJumped or c.isInPitlane ~= T.prevPitlane or c.resetCounter ~= T.prevReset then T.line('change') end
-  T.prevPitlane, T.prevReset = c.isInPitlane, c.resetCounter
-  local cur = T.steps[T.step]
-  if T.sent and cur and c.isInPitlane == cur[3] then
-    T.sent = false
-    T.line('arrived')
-  elseif not T.sent then
-    local s = T.steps[T.step + 1]
-    if s then
-      T.step = T.step + 1
-      local ok, res = pcall(s[2])
-      T.sent = true
-      T.line(s[1] .. ': ' .. (ok and tostring(res) or 'error ' .. tostring(res)))
-    end
-  end
-end
-ac.onCarJumped(0, function()
-  if not CarRead.isTv(0) then return end
-  TeleportTest.jumps = TeleportTest.jumps + 1
-  TeleportTest.line('ac.onCarJumped')
-end)
 function script.update(dt)
   if not ServerGuard.check(dt) then return end
   local car = ac.getCar(0)
   local l = state.list
   state.ui.clock = state.ui.clock + dt
+  Teleport.frame(car)
   OnlineQueue.update()
   AppLink.update()
   local running = Session.update(car)
@@ -25882,7 +25845,6 @@ function script.update(dt)
   if CarRead.isStaff(0) then
     local lineFrame = lapCount > l.lastLap
     if lineFrame then l.lastLap = lapCount end
-    TeleportTest.update()
     Start.update(car)
     RcCommand.staff()
     Flags.update(car, lineFrame)
@@ -25900,7 +25862,7 @@ function script.update(dt)
   if pitRule then
     local closed = isPitClosed()
     if config.mode == 'CSP' then
-      checkPitExit(0, closed or Flags.formation.pitHeld(), pitRule, dt)
+      checkPitExit(0, closed or Flags.formation.pitHeld(), pitRule)
     elseif config.isRaceControl and CarsTick.frame then
       for _, r in ipairs(CarsTick.rows) do
         checkPitExit(r.i, closed, pitRule)
