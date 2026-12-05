@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V387 - 2026.12.04'
+local RC_VERSION = 'V388 - 2026.12.04'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -19361,7 +19361,7 @@ float4 main(PS_IN pin) {
         end
         if man or R.doneAt and serverTimeMs() - R.doneAt >= BC.opt.rh * 1000 then
           local _, _, _, name, total = sessionLine()
-          R.at, R.rows, R.name, R.total, R.man = state.ui.clock, CR.resTake(), name, total, man
+          R.at, R.rows, R.name, R.total, R.man, R.un = state.ui.clock, CR.resTake(), name, total, man, nil
           R.drv = nil
           if Session.id then
             local sid = Session.id
@@ -19436,7 +19436,8 @@ float4 main(PS_IN pin) {
       local headH = 62 * k
       local legH = multi and 26 * k or 0
       local th = 28 * k
-      local un = (sessionOver())
+      R.un = R.un or (sessionOver())
+      local un = R.un
       local total = headH + legH + th + pins * rh + (pins > 0 and 2 * k or 0) + runH + 20 * k + (un and 24 * k or 0)
       local y1 = (h - total) / 2
       ui.pushClipRect(CR.va:set(x1 + rw * (1 - out) / 2, y1 - 2 * k), CR.vb:set(x2 - rw * (1 - out) / 2, y1 + total), true)
