@@ -114,7 +114,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = 'DT',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V386 - 2026.12.04'
+local RC_VERSION = 'V387 - 2026.12.04'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4418,7 +4418,6 @@ do
       if opening and ((Lap.number() == 0 and not given) or (Lap.formRunning ~= nil and Lap.formRunning())) then m.form = true end
       if P.pit.left and (state.restart ~= nil or state.postRed == true) then m.form = true end
     end
-    if Lap.trackClosed and Lap.trackClosed() then m.closed = true end
   end
   local function close(car, t, viaPit)
     Lap.count = Lap.count + 1
@@ -4474,7 +4473,7 @@ do
   local function open(car, t)
     lapState('open', { t = t })
     P.secT, P.cutN, P.broken, P.trace, P.info = {}, nil, false, {}, newInfo()
-    Lap.marks.cut, Lap.marks.overdue, Lap.marks.fuel, Lap.marks.form, Lap.marks.closed, Lap.marks.pitlane = false, false, false, false, false, false
+    Lap.marks.cut, Lap.marks.overdue, Lap.marks.fuel, Lap.marks.form, Lap.marks.pitlane = false, false, false, false, false
     P.pit = { started = car.isInPitlane == true, entered = false, left = false, wasIn = car.isInPitlane == true }
     preMarks(car, true)
     P.lineT = state.ui.clock
@@ -11996,6 +11995,7 @@ local function applyKMR(car, r)
 end
 local function onPitViolation(car, r)
   if r.penalty == 'NONE' then return end
+  if car.index == 0 then Lap.mark('closed', 'pit lane left with the pit closed') end
   if config.mode == 'CSP' then
     Rules.keyPenalty(r, 'PC', TEXTS.dsqWhy.pitClosed, { dsqKind = 2, notice = TEXTS.pit.REPRIMAND })
     if r.penalty == 'DSQ' then queueChat(TEXTS.pit.DSQ) end
