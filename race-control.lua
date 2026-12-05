@@ -72,13 +72,13 @@ local cfg = ac.configValues({
   pitStopMode = 'AUTO',
   swapWindowStartMinutes = 0,
   swapWindowEndMinutes = 0,
-  swapFuel = 'NONE',
-  swapEarly = 'SG10',
+  swapFuel = '',
+  swapEarly = '',
   swapEarlyFactor = 2,
   pitWindowStartMinutes = 0,
   pitWindowEndMinutes = 0,
-  pitWindowOutside = 'DT1',
-  pitWindowInvalid = 'SG80',
+  pitWindowOutside = '',
+  pitWindowInvalid = '',
   pitStopsEnabled = 0,
   practicePitStopsRequired = 0,
   qualifyPitStopsRequired = 0,
@@ -86,9 +86,9 @@ local cfg = ac.configValues({
   practiceClosedSeconds = 60,
   qualifyClosedSeconds = 120,
   raceClosedSeconds = 60,
-  practicePenalty = 'REPRIMAND',
-  qualifyPenalty = 'DSQ',
-  racePenalty = 'SG10',
+  practicePenalty = '',
+  qualifyPenalty = '',
+  racePenalty = '',
   practicePenaltyParam = -1,
   qualifyPenaltyParam = -1,
   racePenaltyParam = -1,
@@ -106,17 +106,17 @@ local cfg = ac.configValues({
   repairFormula = '',
   damage = '',
   dsqBlackFlagLaps = 3,
-  dtUnpaid = 'DT20',
-  stopAndGoUnpaid = 'DT20',
-  swapMissing = 'DSQ',
-  pitStopsMissing = 'DSQ',
+  dtUnpaid = '',
+  stopAndGoUnpaid = '',
+  swapMissing = '',
+  pitStopsMissing = '',
   cutZones = '',
-  practiceSlowdownUnpaidPenalty = 'DT',
-  qualifySlowdownUnpaidPenalty = 'DT',
-  raceSlowdownUnpaidPenalty = 'DT',
+  practiceSlowdownUnpaidPenalty = '',
+  qualifySlowdownUnpaidPenalty = '',
+  raceSlowdownUnpaidPenalty = '',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V389 - 2026.12.05'
+local RC_VERSION = 'V390 - 2026.12.05'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -912,7 +912,8 @@ local function build(src)
     return src(old)
   end
   local function rule(penalty, param)
-    local p = string.upper(tostring(penalty))
+    local p = string.upper((tostring(penalty or ''):gsub('^%s+', ''):gsub('%s+$', '')))
+    if p == '' then p = 'NONE' end
     local n = tonumber(param)
     local base, arg = p:match('^(.-):(%d+)$')
     if not base then base, arg = p:match('^(%a+)(%d+)$') end
@@ -1002,8 +1003,8 @@ local function build(src)
   end
   local STOP_AND_GO = structKey('stopAndGo', { mode = 'HOLD', secondsPerDT = 30, maxDT = 7, deadlineLaps = 1,
     returnSeconds = 0, holdShort = 45, holdLong = 90 })
-  local TOW_RULE = { mode = 'TOW', towSeconds = 120, repairFactor = 1.5 }
-  local QUALIFY_RULE = { mode = 'END', towSeconds = 0, repairFactor = 0 }
+  local TOW_RULE = { mode = 'NONE', towSeconds = 120, repairFactor = 1.5 }
+  local QUALIFY_RULE = { mode = 'NONE', towSeconds = 0, repairFactor = 0 }
   local REPAIR_FORMULA = structKey('repairFormula', { baseSeconds = 180, weightEngine = 1.0, weightSuspension = 0.5,
     weightBody = 0.25 })
   local DAMAGE = structKey('damage', { toeBent = 10, toeBroken = 20, camberBent = 10, camberBroken = 20, bodyRepair = 150,
@@ -1068,7 +1069,7 @@ local function build(src)
     screenScale = structKey('screenScale', { exponent = 0.45, max = 1.5 }),
     tyreLife = structKey('tyreLife', { ok = 70, worn = 30 }),
     tyreTemp = structKey('tyreTemp', { edge = 98 }),
-    wrongWay = structKey('wrongWay', { maxMeters = 60, penalty = 'DSQ', showMeters = 2, angle = 110 }),
+    wrongWay = structKey('wrongWay', { maxMeters = 60, penalty = 'NONE', showMeters = 2, angle = 110 }),
     parkedCar = structKey('parkedCar', { seconds = 6, distance = 24, grace = 0, fuelRaceSeconds = 60, moveSeconds = 10, spinSeconds = 20 }),
     flags = structKey('flags', { slowMeters = 300, yellowMeters = 500, oilSeconds = 300, rainSlippery = 0.2,
       greenSeconds = 5, redSpeedKmh = 65, redGraceSeconds = 10, passSlowKmh = 40, passFarM = 75, redSpeedSG = 30,
@@ -1107,7 +1108,7 @@ local function build(src)
     cockpit = { force = tonumber(K('forceCockpit')) == 1, camera = tonumber(K('cockpitCameraMode')) or 0,
       interval = tonumber(K('cockpitCheckInterval')) or 0.05, exempt = tostring(K('cockpitExemptSteamIDs') or '') },
     tow = bySession(
-      structKey('practiceTow', { mode = 'RESET', towSeconds = 0, repairFactor = 0, clearDsq = 1 }),
+      structKey('practiceTow', { mode = 'NONE', towSeconds = 0, repairFactor = 0, clearDsq = 1 }),
       structKey('qualifyTow', QUALIFY_RULE),
       structKey('raceTow', TOW_RULE)),
     repair = {
@@ -5883,19 +5884,25 @@ function Rules.raceEndTime(car)
   for _, it in ipairs(l.items) do
     local sgItemHere = it.kind:sub(1, 2) == 'SG'
     local r = sgItemHere and config.stopAndGoUnpaid or config.dtUnpaid
-    local extra = (r.penalty == 'DT' and config.sgSecondsPerDT + math.max(r.param, 0)) or tonumber(r.penalty) or 0
-    local seconds = (sgItemHere and sgSeconds(it) or config.sgSecondsPerDT) + extra
-    local sgWhy = sgItemHere and Rules.sgWhy(it, true) or ''
-    local why = sgItemHere and (string.format(TEXTS.rc.sgSeconds, sgSeconds(it)) .. (sgWhy ~= '' and (' - ' .. sgWhy) or ''))
-      or reasonLog(it.cat)
-    total = total + seconds
-    what[#what + 1] = why
-    rcLog(TEXTS.rc.timePenalty, string.format(TEXTS.timeNotServedLog, seconds, why))
+    local extra = (r.penalty == 'DT' and config.sgSecondsPerDT + math.max(r.param, 0)) or tonumber(r.penalty)
+    if extra then
+      local seconds = (sgItemHere and sgSeconds(it) or config.sgSecondsPerDT) + extra
+      local sgWhy = sgItemHere and Rules.sgWhy(it, true) or ''
+      local why = sgItemHere and (string.format(TEXTS.rc.sgSeconds, sgSeconds(it)) .. (sgWhy ~= '' and (' - ' .. sgWhy) or ''))
+        or reasonLog(it.cat)
+      total = total + seconds
+      what[#what + 1] = why
+      rcLog(TEXTS.rc.timePenalty, string.format(TEXTS.timeNotServedLog, seconds, why))
+    else
+      ac.log(string.format('race-control: race over with %s pending: no penalty by the key postRace (%s)', Rules.itemReasonLog(it), tostring(r.penalty)))
+    end
   end
-  ac.log(string.format('race-control: race over with %d penalties pending: %d s added to the final time',
-    #l.items, total))
-  showNotice(TEXTS.timeNotServedTitle, string.format(TEXTS.timeNotServed, total, table.concat(what, ', ')), nil,
-    config.screens.serverNoticeSeconds)
+  if #what > 0 then
+    ac.log(string.format('race-control: race over with %d penalties pending: %d s added to the final time',
+      #what, total))
+    showNotice(TEXTS.timeNotServedTitle, string.format(TEXTS.timeNotServed, total, table.concat(what, ', ')), nil,
+      config.screens.serverNoticeSeconds)
+  end
   Rules.zero()
 end
 function Rules.practiceClear(car)
@@ -6190,23 +6197,26 @@ do
     showNotice(TEXTS.rcTitle, reason)
     return item
   end
+  function Rules.keyOn(r)
+    local p = r and r.penalty
+    if p == 'DT' or (p == 'SG' and r.param > 0) or p == 'DSQ' or p == 'REPRIMAND' then return true end
+    if p ~= 'NONE' then
+      ac.log(string.format('race-control: punishment of the key not applied: %s (parameter %d)', tostring(p), r and r.param or -1))
+    end
+    return false
+  end
   function Rules.keyPenalty(r, cat, why, opts)
+    if not Rules.keyOn(r) then return end
     opts = opts or {}
-    local p, text = r and r.penalty, why or TEXTS.reason[cat]
+    local p, text = r.penalty, why or TEXTS.reason[cat]
     if p == 'DT' then return Rules.penalty(cat, math.max(r.param, 0), nil, opts.final) end
-    if p == 'SG' and r.param > 0 then return Rules.sgAddSeconds(r.param + (opts.extra or 0), text, cat, opts.final) end
+    if p == 'SG' then return Rules.sgAddSeconds(r.param + (opts.extra or 0), text, cat, opts.final) end
     if p == 'DSQ' then
       if not Rules.dsqOn() then carDsq(opts.dsqKind or 1, text, nil, nil, opts.final) end
       return
     end
-    if p == 'REPRIMAND' then
-      rcLog(TEXTS.rc.reprimand, text)
-      showNotice(TEXTS.rcTitle, opts.notice or text)
-      return
-    end
-    if p ~= 'NONE' then
-      ac.log(string.format('race-control: punishment of the key not applied: %s (parameter %d)', tostring(p), r and r.param or -1))
-    end
+    rcLog(TEXTS.rc.reprimand, text)
+    showNotice(TEXTS.rcTitle, opts.notice or text)
   end
 end
 local COLLISION_DAMAGE_WINDOW = 1.5
@@ -12034,7 +12044,7 @@ local function applyKMR(car, r)
   end
 end
 local function onPitViolation(car, r)
-  if r.penalty == 'NONE' then return end
+  if not Rules.keyOn(r) then return end
   if car.index == 0 then Lap.mark('closed', 'pit lane left with the pit closed') end
   if config.mode == 'CSP' then
     Rules.keyPenalty(r, 'PC', TEXTS.dsqWhy.pitClosed, { dsqKind = 2, notice = TEXTS.pit.REPRIMAND })
