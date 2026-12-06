@@ -116,7 +116,7 @@ local cfg = ac.configValues({
   raceSlowdownUnpaidPenalty = '',
   cutSpinAngle = 90,
 })
-local RC_VERSION = 'V393 - 2026.12.05'
+local RC_VERSION = 'V394 - 2026.12.06'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -702,7 +702,7 @@ local TEXTS = {
   plusExtraLap = ' + extra lap', flagLastLapExtra = 'LAST LAP (EXTRA LAP)', flagLastLapOver = 'LAST LAP (TIME OVER)',
   flagExtraLapAdjust = 'Due to the time adjustment per lap. The race is still on!',
   lapsShort = '%d L', lapTag = { cut = 'invalid', pit = 'pit', best = 'best' },
-  durHM = '%dh%dm', durH = '%dh', durM = '%dm', durCut = ' (-%s)', pitClosedMsg = 'Pit closed - opens in %s',
+  durHM = '%dh%dm', durH = '%dh', durM = '%dm', durCut = ' (-%s)', durAdd = ' (+%s)', pitClosedMsg = 'Pit closed - opens in %s',
   wxSky = { clear = 'Clear', few = 'Few clouds', scattered = 'Scattered clouds', broken = 'Broken clouds', overcast = 'Overcast', thunder = 'Thunderstorm' },
   wxPrecip = { lightDrizzle = 'light drizzle', drizzle = 'drizzle', lightRain = 'light rain', rain = 'rain', heavyRain = 'heavy rain', violentRain = 'violent rain', lightSnow = 'light snow', snow = 'snow', heavySnow = 'heavy snow', lightSleet = 'light sleet', sleet = 'sleet', heavySleet = 'heavy sleet', hail = 'hail' },
   compass = { 'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW' },
@@ -1073,7 +1073,7 @@ local function build(src)
     parkedCar = structKey('parkedCar', { seconds = 6, distance = 24, grace = 0, fuelRaceSeconds = 60, moveSeconds = 10, spinSeconds = 20 }),
     flags = structKey('flags', { slowMeters = 300, yellowMeters = 500, oilSeconds = 300, rainSlippery = 0.2,
       greenSeconds = 5, redSpeedKmh = 65, redGraceSeconds = 10, passSlowKmh = 40, passFarM = 75, redSpeedSG = 30,
-      redOverSeconds = 10, redNoLineSG = 120, yellowPassSG = 10, yellowGiveBackSeconds = 10 }),
+      redOverSeconds = 10, redNoLineSG = 120, yellowPassSG = 10, yellowGiveBackSeconds = 10, raceWhite = 'EU' }),
     restart = structKey('restart', { gridDelay = 5, gridSeconds = 30, lights = 5, stepSeconds = 1, releaseLight = 3,
       randomMin = 0.2, randomMax = 3, jumpMeters = 0.5, jumpLaps = 2, screenLightsFrom = 22, prestartSeconds = 5,
       abortSeconds = 8 }),
@@ -3916,10 +3916,11 @@ do
     return math.floor(config.pit.closedSeconds[ac.SessionType.Race] or 0) - math.floor(Clock.greenMs / 1000)
   end
   function Clock.cutMin()
-    local d = math.abs(Clock.difS())
+    local d = Clock.difS()
     local lv = B.lineOn()
-    if d == 0 or lv == 2 or lv == 3 then return 0 end
-    return -math.floor((60 + d) / 60)
+    if lv == 2 or lv == 3 then return math.floor(d / 60) + 1 end
+    if d == 0 then return 0 end
+    return (math.floor(math.abs(d) / 60) + (d < 0 and 1 or 0)) * (d > 0 and 1 or -1)
   end
   function Clock.leftAt(t)
     local s = ac.getSession(Session.index)
@@ -3949,7 +3950,7 @@ do
     local cap = s and Clock.ms('stop', s)
     if not net or net <= 0 or not cap then return nil end
     local real = math.ceil(cap / 60000) * 60000
-    return real < net and real or nil
+    return real ~= net and real or nil
   end
   function Clock.opensMs()
     local closed = (config.pit.closedSeconds[sim.raceSessionType] or 0) * 1000
@@ -3967,7 +3968,9 @@ do
     local real = Clock.realMs()
     if not real then return '' end
     local cut = math.floor(Clock.ms('net') / 60000 + 0.5) * 60000 - real
-    return cut > 0 and string.format(TEXTS.durCut, Clock.durText(cut)) or ''
+    if cut > 0 then return string.format(TEXTS.durCut, Clock.durText(cut)) end
+    if cut < 0 then return string.format(TEXTS.durAdd, Clock.durText(-cut)) end
+    return ''
   end
   function Clock.startValid(ms)
     if not Clock.validAt then Clock.validAt = math.floor(ms) end
@@ -9915,6 +9918,7 @@ do
     if race and timed then
       local B = RecordSync.base
       local send = leadI == 0
+      local us = config.flags.raceWhite == 'US'
       if lead and Flags.leadSeen == nil then
         if B.lineKnown() then
           local lc, lastMs = Clock.leadCross()
@@ -9934,16 +9938,23 @@ do
         local best = math.floor((Clock.bestMs and Clock.bestMs() or 0) / 1000)
         local lv, la = B.lineOn()
         if lv ~= 0 and la < t and r > 0 then
-          local v = (best > 0 and r < best) and 2 or 3
+          local v = (not us or (best > 0 and r < best)) and 2 or 3
           B.lineSet(v, t, send)
           Flags.whiteLap = v == 2 and lead or nil
           ac.log(string.format('race-control: extra lap by the adjustment of the time per lap - %d s left, flag %d', r, v))
         elseif r <= 0 then
           Flags.overLeader = (session.hasAdditionalLap and Flags.whiteLap and Flags.whiteLap < lead) and Flags.whiteLap or lead
           if session.hasAdditionalLap and Flags.overLeader == lead then B.lineSet(1, t, send) end
-        elseif lv == 0 and not session.hasAdditionalLap and best > 0 and r < best then
+        elseif us and lv == 0 and not session.hasAdditionalLap and best > 0 and r < best then
           Flags.whiteLap = lead
           B.lineSet(1, t, send)
+        end
+      end
+      if not us and lead and not Flags.overLeader and not session.hasAdditionalLap and B.lineOn() == 0 then
+        local cap = Clock.ms('stop', session)
+        if cap and Clock.ms(nil, session) >= cap then
+          Flags.whiteLap = lead
+          B.lineSet(1, serverTimeMs(), send)
         end
       end
       if Flags.overLeader then
