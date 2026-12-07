@@ -32,13 +32,13 @@
 local cfg = ac.configValues({
   control = '', cockpit = '', event = '', roles = '', staffPits = '', kmr = '', base = '', driverSwap = '', pitStops = '',
   pitWindow = '', pitExit = '', pitSpeed = '', dsq = '', slowdown = '', postRace = '',
-  announce = 0,
-  penaltyMode = 'CSP',
-  forceCockpit = 0,
-  cockpitCameraMode = 0,
-  cockpitCheckInterval = 0.05,
-  code80FreezeDeadlines = 1,
-  dataCheck = 1,
+  announce = '',
+  penaltyMode = '',
+  forceCockpit = '',
+  cockpitCameraMode = '',
+  cockpitCheckInterval = '',
+  code80FreezeDeadlines = '',
+  dataCheck = '',
   screenScale = '',
   screens = '',
   tyreLife = '',
@@ -56,56 +56,56 @@ local cfg = ac.configValues({
   kmrRating = '',
   kmrStatsUrl = '',
   baseUrl = '',
-  gameHud = 'hide',
+  gameHud = '',
   lobbyPos = '',
-  practiceDriverSwap = 0,
-  qualifyDriverSwap = 0,
-  raceDriverSwap = 0,
-  driverSwapMinSeconds = 120,
+  practiceDriverSwap = '',
+  qualifyDriverSwap = '',
+  raceDriverSwap = '',
+  driverSwapMinSeconds = '',
   practiceDriverSwapRequired = '',
   qualifyDriverSwapRequired = '',
   raceDriverSwapRequired = '',
-  wrongDriverSeconds = '120',
+  wrongDriverSeconds = '',
   driverStint = '',
   replay = '',
-  pitStopOrder = 'F<TR>',
-  pitStopMode = 'AUTO',
-  swapWindowStartMinutes = 0,
-  swapWindowEndMinutes = 0,
+  pitStopOrder = '',
+  pitStopMode = '',
+  swapWindowStartMinutes = '',
+  swapWindowEndMinutes = '',
   swapFuel = '',
   swapEarly = '',
-  swapEarlyFactor = 2,
-  pitWindowStartMinutes = 0,
-  pitWindowEndMinutes = 0,
+  swapEarlyFactor = '',
+  pitWindowStartMinutes = '',
+  pitWindowEndMinutes = '',
   pitWindowOutside = '',
   pitWindowInvalid = '',
-  pitStopsEnabled = 0,
-  practicePitStopsRequired = 0,
-  qualifyPitStopsRequired = 0,
-  racePitStopsRequired = 0,
-  practiceClosedSeconds = 60,
-  qualifyClosedSeconds = 120,
-  raceClosedSeconds = 60,
+  pitStopsEnabled = '',
+  practicePitStopsRequired = '',
+  qualifyPitStopsRequired = '',
+  racePitStopsRequired = '',
+  practiceClosedSeconds = '',
+  qualifyClosedSeconds = '',
+  raceClosedSeconds = '',
   practicePenalty = '',
   qualifyPenalty = '',
   racePenalty = '',
-  practicePenaltyParam = -1,
-  qualifyPenaltyParam = -1,
-  racePenaltyParam = -1,
-  pitSpeedLimit = 60,
-  pitSpeedTolerance = 2,
-  pitSpeedDeadlineLaps = 1,
+  practicePenaltyParam = '',
+  qualifyPenaltyParam = '',
+  racePenaltyParam = '',
+  pitSpeedLimit = '',
+  pitSpeedTolerance = '',
+  pitSpeedDeadlineLaps = '',
   wrongWay = '',
   parkedCar = '',
   stopAndGo = '',
-  holdShortSeconds = 45,
-  holdLongSeconds = 90,
+  holdShortSeconds = '',
+  holdLongSeconds = '',
   practiceTow = '',
   qualifyTow = '',
   raceTow = '',
   repairFormula = '',
   damage = '',
-  dsqBlackFlagLaps = 3,
+  dsqBlackFlagLaps = '',
   dtUnpaid = '',
   stopAndGoUnpaid = '',
   swapMissing = '',
@@ -114,9 +114,281 @@ local cfg = ac.configValues({
   practiceSlowdownUnpaidPenalty = '',
   qualifySlowdownUnpaidPenalty = '',
   raceSlowdownUnpaidPenalty = '',
-  cutSpinAngle = 90,
+  cutSpinAngle = '',
 })
-local RC_VERSION = 'V394 - 2026.12.06'
+KEY_RULES = {
+  ['control'] = {
+    ['mode'] = { k = 's', o = { 'CSP', 'KMR' } },
+    ['announce'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['code80Freeze'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['dataCheck'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['loop'] = { k = 'n', min = 0.05 },
+  },
+  ['cockpit'] = {
+    ['force'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['camera'] = { k = 'n' },
+    ['interval'] = { k = 'n', min = 0.01 },
+    ['exempt'] = { k = 't', off = '' },
+  },
+  ['screenScale'] = {
+    ['exponent'] = { k = 'n', min = 0 },
+    ['max'] = { k = 'n', min = 1 },
+  },
+  ['screens'] = {
+    ['autoSeconds'] = { k = 'n', min = 0 },
+    ['closeGap'] = { k = 'n', min = 0 },
+    ['noticeSeconds'] = { k = 'n', min = 0 },
+    ['serverNoticeSeconds'] = { k = 'n', min = 0 },
+    ['messageSeconds'] = { k = 'n', min = 0 },
+    ['pitBoxSeconds'] = { k = 'n', min = 0 },
+    ['indicatorSeconds'] = { k = 'n', min = 0 },
+    ['buttonSeconds'] = { k = 'n', min = 0 },
+    ['controlSeconds'] = { k = 'n', min = 0 },
+  },
+  ['replay'] = {
+    ['auto'] = { k = 's', o = { 'FREE', 'FORCED', 'OFF' }, off = 'OFF' },
+    ['manual'] = { k = 's', o = { 'FREE', 'OFF' }, off = 'OFF' },
+    ['manualMinutes'] = { k = 'n', min = 1, int = true },
+    ['manualMax'] = { k = 'n', min = 0, int = true },
+    ['manualCutMinutes'] = { k = 'n', min = 1, int = true },
+    ['manualAccumulate'] = { k = 's', o = { '0', '1' }, off = '0' },
+  },
+  ['tyreLife'] = {
+    ['ok'] = { k = 'n', min = 0 },
+    ['worn'] = { k = 'n', min = 0 },
+  },
+  ['tyreTemp'] = {
+    ['edge'] = { k = 'n', min = 0 },
+  },
+  ['flags'] = {
+    ['slowMeters'] = { k = 'n', min = 0 },
+    ['yellowMeters'] = { k = 'n', min = 0 },
+    ['oilSeconds'] = { k = 'n', min = 0 },
+    ['rainSlippery'] = { k = 'n', min = 0, max = 1, off = '0' },
+    ['greenSeconds'] = { k = 'n', min = 0 },
+    ['redSpeedKmh'] = { k = 'n', min = 0 },
+    ['redGraceSeconds'] = { k = 'n', min = 0 },
+    ['passSlowKmh'] = { k = 'n', min = 0 },
+    ['passFarM'] = { k = 'n', min = 0 },
+    ['redSpeedSG'] = { k = 'n', min = 0 },
+    ['redOverSeconds'] = { k = 'n', min = 0 },
+    ['redNoLineSG'] = { k = 'n', min = 0 },
+    ['yellowPassSG'] = { k = 'n', min = 0 },
+    ['yellowGiveBackSeconds'] = { k = 'n', min = 0 },
+    ['raceWhite'] = { k = 's', o = { 'EU', 'US' } },
+  },
+  ['parkedCar'] = {
+    ['seconds'] = { k = 'n', min = 0 },
+    ['distance'] = { k = 'n', min = 0 },
+    ['grace'] = { k = 'n', min = -1, int = true, off = '-1' },
+    ['fuelRaceSeconds'] = { k = 'n', min = 0 },
+    ['moveSeconds'] = { k = 'n', min = 0 },
+    ['spinSeconds'] = { k = 'n', min = 0 },
+  },
+  ['base'] = {
+    ['persist'] = { k = 'n', min = 0.05 },
+    ['read'] = { k = 'n', min = 1 },
+    ['realName'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['offline'] = { k = 's', o = { 'free', 'lock' } },
+    ['downMax'] = { k = 'n', min = 0, off = '0' },
+    ['downPractice'] = { k = 's', o = { 'warn', 'drop' } },
+  },
+  ['event'] = {
+    ['name'] = { k = 't', off = '' },
+    ['gameHud'] = { k = 's', o = { 'hide', 'hideAll', 'show' } },
+  },
+  ['ping'] = {
+    ['limit'] = { k = 'n', min = 0, off = '' },
+    ['deviation'] = { k = 'n', min = 0, off = '' },
+  },
+  ['lobbyPos'] = {
+    ['x'] = { k = 'n', min = -1, max = 1 },
+    ['y'] = { k = 'n', min = -1, max = 1 },
+  },
+  ['roles'] = {
+    ['director'] = { k = 't', off = '' },
+    ['staff'] = { k = 't', off = '' },
+    ['broadcast'] = { k = 't', off = '' },
+    ['watch'] = { k = 's', o = { '1', '0' }, off = '0' },
+  },
+  ['staffPits'] = {
+    ['tv'] = { k = 't', pos = true, off = '' },
+    ['org'] = { k = 't', pos = true, off = '' },
+  },
+  ['kmr'] = {
+    ['points'] = { k = 'n', min = 0 },
+    ['ratingDsq'] = { k = 'n', min = 0, off = '' },
+    ['pitSpeed'] = { k = 'n', min = 0 },
+  },
+  ['driverSwap'] = {
+    ['practice'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['qualify'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['race'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['minSeconds'] = { k = 'n', min = 0 },
+    ['practiceRequired'] = { k = 'n', min = 0, off = '' },
+    ['qualifyRequired'] = { k = 'n', min = 0, off = '' },
+    ['raceRequired'] = { k = 'n', min = 0, off = '' },
+    ['wrongDriverSeconds'] = { k = 'n', min = 0, off = '' },
+    ['swapStartMinutes'] = { k = 'n', min = 0, off = '0' },
+    ['swapEndMinutes'] = { k = 'n', min = 0, off = '0' },
+    ['unconfirmedSeconds'] = { k = 'n', min = 0 },
+    ['fuelSwapPenalty'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['earlyExitPenalty'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['earlyExitFactor'] = { k = 'n', min = 0 },
+  },
+  ['driverStint'] = {
+    ['minMinutes'] = { k = 'n', min = 0, off = '0' },
+    ['maxMinutes'] = { k = 'n', min = 0, off = '0' },
+  },
+  ['pitStops'] = {
+    ['enabled'] = { k = 's', o = { '1', '0' }, off = '0' },
+    ['practiceRequired'] = { k = 'n', min = 0, off = '0' },
+    ['qualifyRequired'] = { k = 'n', min = 0, off = '0' },
+    ['raceRequired'] = { k = 'n', min = 0, off = '0' },
+    ['order'] = { k = 't' },
+    ['mode'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
+  },
+  ['pitWindow'] = {
+    ['pitStartMinutes'] = { k = 'n', min = 0, off = '0' },
+    ['pitEndMinutes'] = { k = 'n', min = 0, off = '0' },
+    ['outsidePenalty'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['invalidPenalty'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'NONE' }, off = 'NONE' },
+  },
+  ['raceProcedure'] = {
+    ['procedure1'] = { k = 's', o = { 'KMR', 'ROLLING', 'STANDING' } },
+    ['grid1'] = { k = 's', o = { 'NORMAL', 'REVERSED' } },
+    ['reverse1'] = { k = 'n', min = -1 },
+    ['procedure2'] = { k = 's', o = { 'KMR', 'ROLLING', 'STANDING' } },
+    ['grid2'] = { k = 's', o = { 'NORMAL', 'REVERSED' } },
+    ['reverse2'] = { k = 'n', min = -1 },
+    ['maxKmh'] = { k = 'n', min = 0 },
+    ['overSeconds'] = { k = 'n', min = 0 },
+    ['speedLaps'] = { k = 'n', min = 1 },
+    ['minKmh'] = { k = 'n', min = 0 },
+    ['slowSeconds'] = { k = 'n', min = 0 },
+    ['slowLaps'] = { k = 'n', min = 1 },
+    ['giveBackSeconds'] = { k = 'n', min = 0 },
+    ['passLaps'] = { k = 'n', min = 1 },
+    ['passFarM'] = { k = 'n', min = 0 },
+    ['leaderSlowKmh'] = { k = 'n', min = 0 },
+    ['slowFarKmh'] = { k = 'n', min = 0 },
+    ['slowFarM'] = { k = 'n', min = 0 },
+    ['alignMeters'] = { k = 'n', min = 0 },
+    ['alignKmh'] = { k = 'n', min = 0 },
+    ['alignSeconds'] = { k = 'n', min = 0 },
+    ['approachM'] = { k = 'n', min = 0 },
+    ['limitSpline'] = { k = 'n', min = 0, max = 1 },
+    ['pitExitSpline'] = { k = 'n', min = 0, max = 1 },
+    ['abortSpline'] = { k = 'n', min = 0, max = 0.94 },
+    ['abortEndSpline'] = { k = 'n', min = 0, max = 0.99 },
+    ['abortTailSeconds'] = { k = 'n', min = 0 },
+  },
+  ['restart'] = {
+    ['gridDelay'] = { k = 'n', min = 0 },
+    ['gridSeconds'] = { k = 'n', min = 0 },
+    ['lights'] = { k = 'n', min = 1 },
+    ['stepSeconds'] = { k = 'n', min = 0 },
+    ['releaseLight'] = { k = 'n', min = 1 },
+    ['randomMin'] = { k = 'n', min = 0 },
+    ['randomMax'] = { k = 'n', min = 0 },
+    ['jumpMeters'] = { k = 'n', min = 0 },
+    ['jumpLaps'] = { k = 'n', min = 1 },
+    ['screenLightsFrom'] = { k = 'n', min = 1 },
+    ['prestartSeconds'] = { k = 'n', min = 0 },
+    ['abortSeconds'] = { k = 'n', min = 0 },
+  },
+  ['pitExit'] = {
+    ['practiceSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['qualifySeconds'] = { k = 'n', min = 0, off = '0' },
+    ['raceSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['practice'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'REPRIMAND', 'NONE' }, off = 'NONE' },
+    ['qualify'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'REPRIMAND', 'NONE' }, off = 'NONE' },
+    ['race'] = { k = 'p', pen = { 'DT', 'SG', 'DSQ', 'REPRIMAND', 'NONE' }, off = 'NONE' },
+  },
+  ['pitSpeed'] = {
+    ['limit'] = { k = 'n', min = 0 },
+    ['tolerance'] = { k = 'n', min = 0 },
+    ['deadlineLaps'] = { k = 'n', min = 1 },
+  },
+  ['wrongWay'] = {
+    ['maxMeters'] = { k = 'n', min = 0 },
+    ['penalty'] = { k = 's', o = { 'DSQ', 'NONE' }, off = 'NONE' },
+    ['showMeters'] = { k = 'n', min = 0 },
+    ['angle'] = { k = 'n', min = 0 },
+  },
+  ['stopAndGo'] = {
+    ['mode'] = { k = 's', o = { 'SG', 'HOLD' } },
+    ['secondsPerDT'] = { k = 'n', min = 0 },
+    ['maxDT'] = { k = 'n', min = 0 },
+    ['deadlineLaps'] = { k = 'n', min = 1 },
+    ['returnSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['holdShort'] = { k = 'n', min = 0 },
+    ['holdLong'] = { k = 'n', min = 0 },
+  },
+  ['practiceTow'] = {
+    ['mode'] = { k = 's', o = { 'RESET', 'TOW', 'END', 'NONE' }, off = 'NONE' },
+    ['towSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['repairFactor'] = { k = 'n', min = 0, off = '0' },
+    ['clearDsq'] = { k = 's', o = { '1', '0' }, off = '0' },
+  },
+  ['qualifyTow'] = {
+    ['mode'] = { k = 's', o = { 'END', 'TOW', 'RESET', 'NONE' }, off = 'NONE' },
+    ['towSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['repairFactor'] = { k = 'n', min = 0, off = '0' },
+  },
+  ['raceTow'] = {
+    ['mode'] = { k = 's', o = { 'TOW', 'RESET', 'END', 'NONE' }, off = 'NONE' },
+    ['towSeconds'] = { k = 'n', min = 0, off = '0' },
+    ['repairFactor'] = { k = 'n', min = 0, off = '0' },
+  },
+  ['repairFormula'] = {
+    ['baseSeconds'] = { k = 'n', min = 0 },
+    ['weightEngine'] = { k = 'n', min = 0 },
+    ['weightSuspension'] = { k = 'n', min = 0 },
+    ['weightBody'] = { k = 'n', min = 0 },
+  },
+  ['damage'] = {
+    ['toeBent'] = { k = 'n', min = 0 },
+    ['toeBroken'] = { k = 'n', min = 0 },
+    ['camberBent'] = { k = 'n', min = 0 },
+    ['camberBroken'] = { k = 'n', min = 0 },
+    ['bodyRepair'] = { k = 'n', min = 0 },
+    ['powertrainRepair'] = { k = 'n', min = 0 },
+    ['maxPunctured'] = { k = 'n', min = 0 },
+    ['repairLaps'] = { k = 'n', min = 1 },
+    ['beyondTowSeconds'] = { k = 'n', min = 0 },
+    ['dsqTowSeconds'] = { k = 'n', min = 0 },
+    ['settleSeconds'] = { k = 'n', min = 0 },
+  },
+  ['dsq'] = {
+    ['blackFlagLaps'] = { k = 'n', min = 1 },
+  },
+  ['postRace'] = {
+    ['dtUnpaid'] = { k = 'p', pen = { 'DT', '#', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['stopAndGoUnpaid'] = { k = 'p', pen = { 'DT', '#', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['swapMissing'] = { k = 'p', pen = { 'DT', '#', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['pitStopsMissing'] = { k = 'p', pen = { 'DT', '#', 'DSQ', 'NONE' }, off = 'NONE' },
+  },
+  ['cutZones'] = {
+    ['start'] = { k = 'n', min = 0, max = 1, off = '' },
+    ['end'] = { k = 'n', min = 0, max = 1, off = '' },
+    ['wheels'] = { k = 'n', min = 0, max = 4, off = '' },
+    ['maxGas'] = { k = 'n', min = 0, max = 1, off = '' },
+    ['gain'] = { k = 'n', min = 0, off = '' },
+    ['deadline'] = { k = 'n', min = 1, off = '' },
+    ['practice'] = { k = 'p', pen = { 'SLOWDOWN', 'DT', 'DSQ', 'NONE' }, off = '' },
+    ['qualify'] = { k = 'p', pen = { 'SLOWDOWN', 'DT', 'DSQ', 'NONE' }, off = '' },
+    ['race'] = { k = 'p', pen = { 'SLOWDOWN', 'DT', 'DSQ', 'NONE' }, off = '' },
+  },
+  ['slowdown'] = {
+    ['practiceUnpaid'] = { k = 's', o = { 'DT', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['qualifyUnpaid'] = { k = 's', o = { 'DT', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['raceUnpaid'] = { k = 's', o = { 'DT', 'DSQ', 'NONE' }, off = 'NONE' },
+    ['spinAngle'] = { k = 'n', min = 0 },
+  },
+}
+KEY_NUMBERED = { ['cutZones'] = true }
+local RC_VERSION = 'V395 - 2026.12.07'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -656,6 +928,9 @@ local TEXTS = {
   sessionConfigTitle = 'EVENT DATABASE NOT CONFIGURED',
   sessionWaitConfiguration = 'Contact race control',
   sessionLockedShort = 'Controls locked.',
+  keysBadTitle = 'Script keys not valid',
+  keysBadLine = 'Key %s, field %s',
+  keysBadFix = 'Set it in the online tool and join again. Controls locked.',
   serverUnavailableTitle = 'SERVER UNAVAILABLE',
   serverUnavailableLine = 'The car does not go on track until the server answers',
   serverUnavailableOpen = 'The game stays open. Controls locked.',
@@ -830,52 +1105,47 @@ function Pits.of(l) return #l > 0 and table.concat(l, '/') or '0' end
 function Pits.text(p) return 'org:' .. Pits.of(p.org) .. ' | tv:' .. Pits.of(p.tv) end
 local function build(src)
   local OLD = {
-    penaltyMode = { 'control', 'mode', nil, 'CSP' }, announce = { 'control', 'announce', nil, 0 },
-    code80FreezeDeadlines = { 'control', 'code80Freeze', nil, 1 }, dataCheck = { 'control', 'dataCheck', nil, 1 },
-    forceCockpit = { 'cockpit', 'force', nil, 0 }, cockpitCameraMode = { 'cockpit', 'camera', nil, 0 },
-    cockpitCheckInterval = { 'cockpit', 'interval', nil, 0.05 }, cockpitExemptSteamIDs = { 'cockpit', 'exempt', nil, '' },
-    eventName = { 'event', 'name', nil, '' }, gameHud = { 'event', 'gameHud', nil, 'hide' },
-    raceControlSteamID = { 'roles', 'director', nil, '' }, staffSteamIDs = { 'roles', 'staff', nil, '' },
-    broadcastSteamIDs = { 'roles', 'broadcast', nil, '' },
-    kmrStatsUrl = { 'kmr', 'statsUrl', nil, '' },
-    baseUrl = { 'base', 'url', nil, '' },
-    practiceDriverSwap = { 'driverSwap', 'practice', nil, 0 }, qualifyDriverSwap = { 'driverSwap', 'qualify', nil, 0 },
-    raceDriverSwap = { 'driverSwap', 'race', nil, 0 }, driverSwapMinSeconds = { 'driverSwap', 'minSeconds', nil, 120 },
-    practiceDriverSwapRequired = { 'driverSwap', 'practiceRequired', nil, '' }, qualifyDriverSwapRequired = { 'driverSwap', 'qualifyRequired', nil, '' },
-    raceDriverSwapRequired = { 'driverSwap', 'raceRequired', nil, '' },
-    wrongDriverSeconds = { 'driverSwap', 'wrongDriverSeconds', nil, '120' },
-    swapWindowStartMinutes = { 'driverSwap', 'swapStartMinutes', nil, 0 }, swapWindowEndMinutes = { 'driverSwap', 'swapEndMinutes', nil, 0 },
-    swapFuel = { 'driverSwap', 'fuelSwapPenalty', nil, '' }, swapEarly = { 'driverSwap', 'earlyExitPenalty', nil, '' },
-    swapEarlyFactor = { 'driverSwap', 'earlyExitFactor', nil, 2 },
-    pitStopsEnabled = { 'pitStops', 'enabled', nil, 0 },
-    practicePitStopsRequired = { 'pitStops', 'practiceRequired', nil, 0 }, qualifyPitStopsRequired = { 'pitStops', 'qualifyRequired', nil, 0 },
-    racePitStopsRequired = { 'pitStops', 'raceRequired', nil, 0 },
-    pitStopOrder = { 'pitStops', 'order', nil, 'F<TR>' }, pitStopMode = { 'pitStops', 'mode', nil, 'AUTO' },
-    pitWindowStartMinutes = { 'pitWindow', 'pitStartMinutes', nil, 0 }, pitWindowEndMinutes = { 'pitWindow', 'pitEndMinutes', nil, 0 },
-    pitWindowOutside = { 'pitWindow', 'outsidePenalty', nil, '' }, pitWindowInvalid = { 'pitWindow', 'invalidPenalty', nil, '' },
-    practiceClosedSeconds = { 'pitExit', 'practiceSeconds', nil, 60 }, qualifyClosedSeconds = { 'pitExit', 'qualifySeconds', nil, 120 },
-    raceClosedSeconds = { 'pitExit', 'raceSeconds', nil, 60 },
-    practicePenalty = { 'pitExit', 'practice', nil, '' }, qualifyPenalty = { 'pitExit', 'qualify', nil, '' },
-    racePenalty = { 'pitExit', 'race', nil, '' },
-    pitSpeedLimit = { 'pitSpeed', 'limit', nil, 60 }, pitSpeedTolerance = { 'pitSpeed', 'tolerance', nil, 2 },
-    pitSpeedDeadlineLaps = { 'pitSpeed', 'deadlineLaps', nil, 1 },
-    holdShortSeconds = { 'stopAndGo', 'holdShort', nil, 45 }, holdLongSeconds = { 'stopAndGo', 'holdLong', nil, 90 },
-    dsqBlackFlagLaps = { 'dsq', 'blackFlagLaps', nil, 3 },
-    practiceSlowdownUnpaidPenalty = { 'slowdown', 'practiceUnpaid', nil, '' },
-    qualifySlowdownUnpaidPenalty = { 'slowdown', 'qualifyUnpaid', nil, '' },
-    raceSlowdownUnpaidPenalty = { 'slowdown', 'raceUnpaid', nil, '' },
-    cutSpinAngle = { 'slowdown', 'spinAngle', nil, 90 },
-    dtUnpaid = { 'postRace', 'dtUnpaid', nil, '' }, stopAndGoUnpaid = { 'postRace', 'stopAndGoUnpaid', nil, '' },
-    swapMissing = { 'postRace', 'swapMissing', nil, '' }, pitStopsMissing = { 'postRace', 'pitStopsMissing', nil, '' },
+    penaltyMode = { 'control', 'mode' }, announce = { 'control', 'announce' },
+    code80FreezeDeadlines = { 'control', 'code80Freeze' }, dataCheck = { 'control', 'dataCheck' },
+    forceCockpit = { 'cockpit', 'force' }, cockpitCameraMode = { 'cockpit', 'camera' },
+    cockpitCheckInterval = { 'cockpit', 'interval' }, cockpitExemptSteamIDs = { 'cockpit', 'exempt' },
+    eventName = { 'event', 'name' }, gameHud = { 'event', 'gameHud' },
+    raceControlSteamID = { 'roles', 'director' }, staffSteamIDs = { 'roles', 'staff' },
+    broadcastSteamIDs = { 'roles', 'broadcast' },
+    kmrStatsUrl = { 'kmr', 'statsUrl' }, kmrPoints = { 'kmr', 'points', 'limit' }, kmrRating = { 'kmr', 'ratingDsq', 'dsqAt' },
+    baseUrl = { 'base', 'url' },
+    practiceDriverSwap = { 'driverSwap', 'practice' }, qualifyDriverSwap = { 'driverSwap', 'qualify' },
+    raceDriverSwap = { 'driverSwap', 'race' }, driverSwapMinSeconds = { 'driverSwap', 'minSeconds' },
+    practiceDriverSwapRequired = { 'driverSwap', 'practiceRequired' }, qualifyDriverSwapRequired = { 'driverSwap', 'qualifyRequired' },
+    raceDriverSwapRequired = { 'driverSwap', 'raceRequired' },
+    wrongDriverSeconds = { 'driverSwap', 'wrongDriverSeconds' },
+    swapWindowStartMinutes = { 'driverSwap', 'swapStartMinutes' }, swapWindowEndMinutes = { 'driverSwap', 'swapEndMinutes' },
+    swapFuel = { 'driverSwap', 'fuelSwapPenalty' }, swapEarly = { 'driverSwap', 'earlyExitPenalty' },
+    swapEarlyFactor = { 'driverSwap', 'earlyExitFactor' },
+    pitStopsEnabled = { 'pitStops', 'enabled' },
+    practicePitStopsRequired = { 'pitStops', 'practiceRequired' }, qualifyPitStopsRequired = { 'pitStops', 'qualifyRequired' },
+    racePitStopsRequired = { 'pitStops', 'raceRequired' },
+    pitStopOrder = { 'pitStops', 'order' }, pitStopMode = { 'pitStops', 'mode' },
+    pitWindowStartMinutes = { 'pitWindow', 'pitStartMinutes' }, pitWindowEndMinutes = { 'pitWindow', 'pitEndMinutes' },
+    pitWindowOutside = { 'pitWindow', 'outsidePenalty' }, pitWindowInvalid = { 'pitWindow', 'invalidPenalty' },
+    practiceClosedSeconds = { 'pitExit', 'practiceSeconds' }, qualifyClosedSeconds = { 'pitExit', 'qualifySeconds' },
+    raceClosedSeconds = { 'pitExit', 'raceSeconds' },
+    practicePenalty = { 'pitExit', 'practice' }, qualifyPenalty = { 'pitExit', 'qualify' },
+    racePenalty = { 'pitExit', 'race' },
+    pitSpeedLimit = { 'pitSpeed', 'limit' }, pitSpeedTolerance = { 'pitSpeed', 'tolerance' },
+    pitSpeedDeadlineLaps = { 'pitSpeed', 'deadlineLaps' },
+    holdShortSeconds = { 'stopAndGo', 'holdShort' }, holdLongSeconds = { 'stopAndGo', 'holdLong' },
+    dsqBlackFlagLaps = { 'dsq', 'blackFlagLaps' },
+    practiceSlowdownUnpaidPenalty = { 'slowdown', 'practiceUnpaid' },
+    qualifySlowdownUnpaidPenalty = { 'slowdown', 'qualifyUnpaid' },
+    raceSlowdownUnpaidPenalty = { 'slowdown', 'raceUnpaid' },
+    cutSpinAngle = { 'slowdown', 'spinAngle' },
+    dtUnpaid = { 'postRace', 'dtUnpaid' }, stopAndGoUnpaid = { 'postRace', 'stopAndGoUnpaid' },
+    swapMissing = { 'postRace', 'swapMissing' }, pitStopsMissing = { 'postRace', 'pitStopsMissing' },
   }
-  local THEMES = { control = 1, cockpit = 1, event = 1, roles = 1, staffPits = 1, kmr = 1, base = 1, driverSwap = 1, pitStops = 1,
-    pitWindow = 1, pitExit = 1, pitSpeed = 1, dsq = 1, slowdown = 1, stopAndGo = 1, postRace = 1 }
-  local FIELDS = { kmr = { points = 1, ratingDsq = 1, pitSpeed = 1 }, base = { realName = 1, offline = 1, downMax = 1, downPractice = 1, persist = 1, read = 1 },
-    control = { loop = 1 }, driverSwap = { unconfirmedSeconds = 1 }, roles = { watch = 1 }, staffPits = { org = 1, tv = 1 },
-    stopAndGo = { mode = 1, secondsPerDT = 1, maxDT = 1, deadlineLaps = 1, returnSeconds = 1 } }
-  for _, m in pairs(OLD) do
-    if THEMES[m[1]] then FIELDS[m[1]] = FIELDS[m[1]] or {}; FIELDS[m[1]][m[2]] = 1 end
-  end
+  local OLDOF = {}
+  for old, m in pairs(OLD) do OLDOF[m[1]] = OLDOF[m[1]] or {}; OLDOF[m[1]][m[2]] = old end
+  local SERVER_ONLY = { base = { url = 1 }, kmr = { statsUrl = 1 } }
   local raw = {}
   local function theme(key)
     if raw[key] == nil then
@@ -886,8 +1156,8 @@ local function build(src)
         local t = {}
         for item in text:gmatch('[^|]+') do
           local k, v = item:match('^%s*([%w_]+)%s*:%s*(.-)%s*$')
-          if k and FIELDS[key] and FIELDS[key][k] then t[k] = v
-          elseif key ~= 'stopAndGo' then ac.log('race-control: key ' .. key .. ': field not known: ' .. item:match('^%s*(.-)%s*$')) end
+          if k and ((KEY_RULES[key] or {})[k] or (SERVER_ONLY[key] or {})[k]) then t[k] = v
+          else ac.log('race-control: key ' .. key .. ': field not known: ' .. item:match('^%s*(.-)%s*$')) end
         end
         raw[key] = t
       end
@@ -895,21 +1165,18 @@ local function build(src)
     return raw[key] or nil
   end
   local oldUsed = {}
-  local function K(old)
-    local m = OLD[old]
-    local t = m and THEMES[m[1]] and theme(m[1])
-    if t then
-      local v = t[m[2]]
-      if v == nil then return m[1] == 'stopAndGo' and src(old) or m[4] end
-      if m[3] then v = (v .. '/'):match(string.rep('[^/]*/', m[3] - 1) .. '([^/]*)/') or '' end
-      if v == '' and type(m[4]) == 'number' and m[3] then return m[4] end
-      return v
+  local function field(key, f)
+    local t = theme(key)
+    if t and t[f] ~= nil then return t[f] end
+    local old = OLDOF[key] and OLDOF[key][f]
+    if not old then return nil end
+    local v = src(old)
+    if OLD[old][3] then v = (' | ' .. tostring(v or '') .. ' | '):match('|%s*' .. OLD[old][3] .. '%s*:%s*(.-)%s*|') end
+    if tostring(v or ''):match('%S') and not oldUsed[old] then
+      oldUsed[old] = true
+      ac.log('race-control: old key ' .. old .. ' in use (field ' .. f .. ' not in the key ' .. key .. ' on the server)')
     end
-    if m and THEMES[m[1]] and tostring(src(old) or '') ~= tostring(m[4]) and not oldUsed[m[1]] then
-      oldUsed[m[1]] = true
-      ac.log('race-control: old keys of ' .. m[1] .. ' in use (theme key ' .. m[1] .. ' not on the server)')
-    end
-    return src(old)
+    return v
   end
   local function rule(penalty, param)
     local p = string.upper((tostring(penalty or ''):gsub('^%s+', ''):gsub('%s+$', '')))
@@ -933,18 +1200,52 @@ local function build(src)
       [ac.SessionType.Race] = race,
     }
   end
-  local function structKey(key, defaults)
-    local out = {}
-    for k, v in pairs(defaults) do out[k] = v end
-    for item in tostring(src(key) or ''):gmatch('[^|]+') do
-      local k, v = item:match('^%s*([%w_]+)%s*:%s*(.-)%s*$')
-      if k and out[k] ~= nil then
-        out[k] = type(out[k]) == 'number' and (tonumber(v) or out[k]) or v:upper()
-      else
-        ac.log('race-control: key ' .. key .. ': field not known: ' .. item:match('^%s*(.-)%s*$'))
+  local bad = {}
+  local function check(key, f, r, text)
+    local s = tostring(text or ''):match('^%s*(.-)%s*$')
+    if s == '' then
+      if r.off == nil then
+        bad[#bad + 1] = { key, f }
+        ac.log('race-control: key ' .. key .. ': field ' .. f .. ' required, empty')
+        return nil
+      end
+      if r.off == '' then return '' end
+      s = r.off
+    end
+    local v
+    if r.k == 'n' then
+      local x = tonumber((s:gsub(',', '.')))
+      if x and (not r.min or x >= r.min) and (not r.max or x <= r.max) and (not r.int or x == math.floor(x)) then v = x end
+    elseif r.k == 's' then
+      for _, o in ipairs(r.o) do if o:lower() == s:lower() then v = tonumber(o) or o end end
+    elseif r.k == 'p' then
+      local b, n = s:upper():match('^(%a*)[:/]?(%d*)$')
+      if b then
+        local p, ok = b == '' and '#' or b, false
+        for _, x in ipairs(r.pen) do if x == p then ok = true end end
+        if p == 'SG' or p == 'SLOWDOWN' or p == '#' then ok = ok and (tonumber(n) or 0) > 0
+        elseif p ~= 'DT' then ok = ok and n == '' end
+        if ok then v = b .. n end
+      end
+    elseif not s:find('[|,;%[%]]') and #s <= 200 then
+      v = s
+      if r.pos then
+        if not s:match('^%d[%d/]*$') or s:find('//') or s:sub(-1) == '/' then v = nil end
+        for piece in s:gmatch('[^/]+') do if #piece > 3 then v = nil end end
       end
     end
-    return out
+    if v == nil then
+      bad[#bad + 1] = { key, f }
+      ac.log('race-control: key ' .. key .. ': field ' .. f .. ' not valid: ' .. s)
+    end
+    return v
+  end
+  local V = {}
+  for key, fields in pairs(KEY_RULES) do
+    V[key] = {}
+    if not KEY_NUMBERED[key] then
+      for f, r in pairs(fields) do V[key][f] = check(key, f, r, field(key, f)) end
+    end
   end
   local function makeZone(category, startPos, endPos, maxWheelsOut, rules, deadline, maxGas, gainTolerance)
     local s = tonumber(startPos) or 0
@@ -954,18 +1255,18 @@ local function build(src)
       enabled = s ~= e,
       startPos = s,
       endPos = e,
-      maxWheelsOut = math.floor(tonumber(maxWheelsOut) or 4),
+      maxWheelsOut = math.floor(tonumber(maxWheelsOut) or 0),
       rules = rules,
       deadline = tonumber(deadline) or 0,
       maxGas = tonumber(maxGas) or 0,
-      gainTolerance = tonumber(gainTolerance) or 6,
+      gainTolerance = tonumber(gainTolerance) or 0,
     }
   end
   local function cutZonesOf(text)
     local f = {}
     for item in tostring(text or ''):gmatch('[^|]+') do
       local k, n, v = item:match('^%s*(%a+)(%d+)%s*:%s*(.-)%s*$')
-      if k then
+      if k and KEY_RULES.cutZones[k] then
         n = tonumber(n)
         f[n] = f[n] or {}
         f[n][k] = v
@@ -973,27 +1274,17 @@ local function build(src)
         ac.log('race-control: key cutZones: field not known: ' .. item:match('^%s*(.-)%s*$'))
       end
     end
-    local function pen(i, session, v)
-      local p, s = tostring(v or ''):match('^([^/]*)/?(.*)$')
-      local r = rule(p, s)
-      if (r.penalty == 'SLOWDOWN' and r.param > 0) or r.penalty == 'DT' or r.penalty == 'DSQ' or r.penalty == 'NONE' then return r end
-      if tostring(v or ''):match('%S') then ac.log(string.format('race-control: key cutZones: zone %d %s: penalty not valid: %s', i, session, tostring(v))) end
-      return { penalty = 'NONE', param = -1 }
-    end
     local zones = {}
     for i = 1, 20 do
       local z = f[i]
       if not z then break end
-      local function num(k, lo, hi)
-        local x = tonumber(z[k])
-        return x and x >= lo and (not hi or x <= hi) and x or nil
+      local v = {}
+      for k, r in pairs(KEY_RULES.cutZones) do v[k] = check('cutZones', k .. i, r, z[k]) end
+      local zone = makeZone('SD' .. i, v.start, v['end'], v.wheels, bySession(rule(v.practice, -1), rule(v.qualify, -1), rule(v.race, -1)), v.deadline, v.maxGas, v.gain)
+      for _, k in ipairs({ 'start', 'end', 'wheels', 'maxGas', 'gain', 'deadline' }) do
+        if type(v[k]) ~= 'number' then zone.enabled = false end
       end
-      local s, e, w, g, t, dl = num('start', 0, 1), num('end', 0, 1), num('wheels', 0, 4), num('maxGas', 0, 1), num('gain', 0), num('deadline', 0)
-      local zone = makeZone('SD' .. i, s, e, w, bySession(pen(i, 'practice', z.practice), pen(i, 'qualify', z.qualify), pen(i, 'race', z.race)), dl, g, t)
-      if not (s and e and w and g and t and dl and dl > 0) then
-        zone.enabled = false
-        ac.log(string.format('race-control: key cutZones: zone %d off: a field missing or not valid', i))
-      end
+      if not zone.enabled then ac.log(string.format('race-control: key cutZones: zone %d off: a field empty or not valid, or start = end', i)) end
       zones[i] = zone
     end
     for n in pairs(f) do
@@ -1001,178 +1292,135 @@ local function build(src)
     end
     return zones
   end
-  local STOP_AND_GO = structKey('stopAndGo', { mode = 'HOLD', secondsPerDT = 30, maxDT = 7, deadlineLaps = 1,
-    returnSeconds = 0, holdShort = 45, holdLong = 90 })
-  local TOW_RULE = { mode = 'NONE', towSeconds = 120, repairFactor = 1.5 }
-  local QUALIFY_RULE = { mode = 'NONE', towSeconds = 0, repairFactor = 0 }
-  local REPAIR_FORMULA = structKey('repairFormula', { baseSeconds = 180, weightEngine = 1.0, weightSuspension = 0.5,
-    weightBody = 0.25 })
-  local DAMAGE = structKey('damage', { toeBent = 10, toeBroken = 20, camberBent = 10, camberBroken = 20, bodyRepair = 150,
-    powertrainRepair = 45, maxPunctured = 2, repairLaps = 2, beyondTowSeconds = 180, dsqTowSeconds = 180, settleSeconds = 1 })
   local clean = function(v) return (tostring(v or ''):gsub('^%s+', ''):gsub('%s+$', ''):gsub('/+$', '')) end
-  local kmrTheme = theme('kmr')
-  local kmrPoints = kmrTheme and { limit = tonumber(kmrTheme.points) or 100 } or structKey('kmrPoints', { limit = 100 })
-  local kmrRating
-  if kmrTheme then
-    kmrRating = { dsqAt = tonumber(kmrTheme.ratingDsq) or 0, on = tostring(kmrTheme.ratingDsq or ''):match('%S') ~= nil }
-  else
-    kmrRating = structKey('kmrRating', { dsqAt = 0 })
-    kmrRating.on = tostring(src('kmrRating') or ''):match('%S') ~= nil
-  end
+  local fl = function(x) return tonumber(x) and math.floor(tonumber(x)) or nil end
   local c = {
-    mode = string.upper(tostring(K('penaltyMode'))),
-    raceControlSteamID = tostring(K('raceControlSteamID') or ''),
-    announce = tonumber(K('announce')) == 1,
-    holdShort = tonumber(K('holdShortSeconds')) or 45,
-    holdLong = tonumber(K('holdLongSeconds')) or 90,
-    sg = STOP_AND_GO.mode == 'SG',
-    sgSecondsPerDT = STOP_AND_GO.secondsPerDT,
-    sgMaxDT = STOP_AND_GO.maxDT,
-    sgDeadlineLaps = STOP_AND_GO.deadlineLaps,
-    sgReturnSeconds = STOP_AND_GO.returnSeconds,
-    dtUnpaid = rule(K('dtUnpaid'), -1),
-    stopAndGoUnpaid = rule(K('stopAndGoUnpaid'), -1),
-    wrongDriver = tonumber(K('wrongDriverSeconds')),
-    dsqBlackFlagLaps = math.max(math.floor(tonumber(K('dsqBlackFlagLaps')) or 3), 1),
-    pitStopOrder = tostring(K('pitStopOrder') or 'F<TR>'),
-    pitStopAuto = string.upper(tostring(K('pitStopMode') or 'AUTO')) ~= 'MANUAL',
-    beyondTowSeconds = DAMAGE.beyondTowSeconds,
-    dsqTowSeconds = DAMAGE.dsqTowSeconds,
-    swap = bySession(tonumber(K('practiceDriverSwap')) == 1, tonumber(K('qualifyDriverSwap')) == 1,
-      tonumber(K('raceDriverSwap')) == 1),
-    swapMinSeconds = tonumber(K('driverSwapMinSeconds')) or 120,
-    swapFuel = rule(K('swapFuel'), -1),
-    swapEarly = rule(K('swapEarly'), -1),
-    swapEarlyFactor = tonumber(K('swapEarlyFactor')) or 2,
-    swapMissing = rule(K('swapMissing'), -1),
-    swapRequiredBy = bySession(tonumber(K('practiceDriverSwapRequired')) and math.floor(tonumber(K('practiceDriverSwapRequired'))) or nil,
-      tonumber(K('qualifyDriverSwapRequired')) and math.floor(tonumber(K('qualifyDriverSwapRequired'))) or nil,
-      tonumber(K('raceDriverSwapRequired')) and math.floor(tonumber(K('raceDriverSwapRequired'))) or nil),
-    cutSpinAngle = tonumber(K('cutSpinAngle')) or 90,
-    pitSpeedLimit = tonumber(K('pitSpeedLimit')) or 60,
-    pitSpeedTolerance = tonumber(K('pitSpeedTolerance')) or 2,
-    kmrPitSpeed = tonumber(kmrTheme and kmrTheme.pitSpeed) or 62,
-    swapWindowStart = tonumber(K('swapWindowStartMinutes')) or 0,
-    swapWindowEnd = tonumber(K('swapWindowEndMinutes')) or 0,
-    pitWindowStart = tonumber(K('pitWindowStartMinutes')) or 0,
-    pitStopsEnabled = tonumber(K('pitStopsEnabled')) == 1,
-    pitStopsRequiredBy = bySession(math.floor(tonumber(K('practicePitStopsRequired')) or 0),
-      math.floor(tonumber(K('qualifyPitStopsRequired')) or 0),
-      math.floor(tonumber(K('racePitStopsRequired')) or 0)),
-    pitWindowEnd = tonumber(K('pitWindowEndMinutes')) or 0,
-    pitWindowOutside = rule(K('pitWindowOutside'), -1),
-    pitWindowInvalid = rule(K('pitWindowInvalid'), -1),
-    pitStopsMissing = rule(K('pitStopsMissing'), -1),
-    pitSpeedDeadlineLaps = math.floor(tonumber(K('pitSpeedDeadlineLaps')) or 1),
-    code80Freeze = tonumber(K('code80FreezeDeadlines')) == 1,
-    dataCheck = tonumber(K('dataCheck')) ~= 0,
-    screenScale = structKey('screenScale', { exponent = 0.45, max = 1.5 }),
-    tyreLife = structKey('tyreLife', { ok = 70, worn = 30 }),
-    tyreTemp = structKey('tyreTemp', { edge = 98 }),
-    wrongWay = structKey('wrongWay', { maxMeters = 60, penalty = 'NONE', showMeters = 2, angle = 110 }),
-    parkedCar = structKey('parkedCar', { seconds = 6, distance = 24, grace = 0, fuelRaceSeconds = 60, moveSeconds = 10, spinSeconds = 20 }),
-    flags = structKey('flags', { slowMeters = 300, yellowMeters = 500, oilSeconds = 300, rainSlippery = 0.2,
-      greenSeconds = 5, redSpeedKmh = 65, redGraceSeconds = 10, passSlowKmh = 40, passFarM = 75, redSpeedSG = 30,
-      redOverSeconds = 10, redNoLineSG = 120, yellowPassSG = 10, yellowGiveBackSeconds = 10, raceWhite = 'EU' }),
-    restart = structKey('restart', { gridDelay = 5, gridSeconds = 30, lights = 5, stepSeconds = 1, releaseLight = 3,
-      randomMin = 0.2, randomMax = 3, jumpMeters = 0.5, jumpLaps = 2, screenLightsFrom = 22, prestartSeconds = 5,
-      abortSeconds = 8 }),
-    raceProcedure = structKey('raceProcedure', { procedure1 = 'KMR', grid1 = 'NORMAL', reverse1 = 0, procedure2 = 'KMR', grid2 = 'NORMAL', reverse2 = 0,
-      maxKmh = 150, overSeconds = 10, speedLaps = 1, minKmh = 30, slowSeconds = 15, slowLaps = 3, giveBackSeconds = 20, passLaps = 3, passFarM = 100,
-      leaderSlowKmh = 30, slowFarKmh = 40, slowFarM = 75, alignMeters = 0.7, alignKmh = 1, alignSeconds = 60, approachM = 400, limitSpline = 0.788,
-      pitExitSpline = 0.024, abortSpline = 0.85, abortEndSpline = 0.15, abortTailSeconds = 5 }),
-    driverStint = structKey('driverStint', { minMinutes = 0, maxMinutes = 0 }),
-    replay = structKey('replay', { auto = 'FREE', manual = 'FREE', manualMinutes = 60, manualMax = 2, manualCutMinutes = 30, manualAccumulate = 0 }),
-    kmrPoints = kmrPoints,
-    kmrRating = kmrRating,
-    lobbyPos = structKey('lobbyPos', { x = -1, y = -1 }),
-    eventName = tostring(K('eventName') or ''),
-    kmrStatsUrl = clean(K('kmrStatsUrl')),
-    baseUrl = clean(K('baseUrl')),
-    realName = tostring((theme('base') or {}).realName or ''):match('^%s*1%s*$') ~= nil,
-    watch = tostring((theme('roles') or {}).watch or ''):match('^%s*1%s*$') ~= nil,
-    realNameOffline = tostring((theme('base') or {}).offline or ''):lower():match('lock') and 'lock' or 'free',
-    baseDownMax = math.max(math.floor(tonumber((theme('base') or {}).downMax or '') or 120), 0),
-    baseDownPractice = tostring((theme('base') or {}).downPractice or ''):lower():match('drop') and 'drop' or 'warn',
-    persist = { seconds = tonumber((theme('base') or {}).persist or '') or 0.5 },
-    baseRead = { seconds = tonumber((theme('base') or {}).read or '') or 5 },
-    sessionLoop = { seconds = tonumber((theme('control') or {}).loop or '') or 0.25 },
-    swapUnconfirmed = { seconds = tonumber((theme('driverSwap') or {}).unconfirmedSeconds or '') or 300 },
+    mode = V.control.mode,
+    raceControlSteamID = V.roles.director,
+    announce = V.control.announce == 1,
+    holdShort = V.stopAndGo.holdShort,
+    holdLong = V.stopAndGo.holdLong,
+    sg = V.stopAndGo.mode == 'SG',
+    sgSecondsPerDT = V.stopAndGo.secondsPerDT,
+    sgMaxDT = V.stopAndGo.maxDT,
+    sgDeadlineLaps = V.stopAndGo.deadlineLaps,
+    sgReturnSeconds = V.stopAndGo.returnSeconds,
+    dtUnpaid = rule(V.postRace.dtUnpaid, -1),
+    stopAndGoUnpaid = rule(V.postRace.stopAndGoUnpaid, -1),
+    wrongDriver = tonumber(V.driverSwap.wrongDriverSeconds),
+    dsqBlackFlagLaps = fl(V.dsq.blackFlagLaps),
+    pitStopOrder = V.pitStops.order,
+    pitStopAuto = V.pitStops.mode and V.pitStops.mode ~= 'MANUAL',
+    beyondTowSeconds = V.damage.beyondTowSeconds,
+    dsqTowSeconds = V.damage.dsqTowSeconds,
+    swap = bySession(V.driverSwap.practice == 1, V.driverSwap.qualify == 1, V.driverSwap.race == 1),
+    swapMinSeconds = V.driverSwap.minSeconds,
+    swapFuel = rule(V.driverSwap.fuelSwapPenalty, -1),
+    swapEarly = rule(V.driverSwap.earlyExitPenalty, -1),
+    swapEarlyFactor = V.driverSwap.earlyExitFactor,
+    swapMissing = rule(V.postRace.swapMissing, -1),
+    swapRequiredBy = bySession(fl(V.driverSwap.practiceRequired), fl(V.driverSwap.qualifyRequired), fl(V.driverSwap.raceRequired)),
+    cutSpinAngle = V.slowdown.spinAngle,
+    pitSpeedLimit = V.pitSpeed.limit,
+    pitSpeedTolerance = V.pitSpeed.tolerance,
+    kmrPitSpeed = V.kmr.pitSpeed,
+    swapWindowStart = V.driverSwap.swapStartMinutes,
+    swapWindowEnd = V.driverSwap.swapEndMinutes,
+    pitWindowStart = V.pitWindow.pitStartMinutes,
+    pitStopsEnabled = V.pitStops.enabled == 1,
+    pitStopsRequiredBy = bySession(fl(V.pitStops.practiceRequired), fl(V.pitStops.qualifyRequired), fl(V.pitStops.raceRequired)),
+    pitWindowEnd = V.pitWindow.pitEndMinutes,
+    pitWindowOutside = rule(V.pitWindow.outsidePenalty, -1),
+    pitWindowInvalid = rule(V.pitWindow.invalidPenalty, -1),
+    pitStopsMissing = rule(V.postRace.pitStopsMissing, -1),
+    pitSpeedDeadlineLaps = fl(V.pitSpeed.deadlineLaps),
+    code80Freeze = V.control.code80Freeze == 1,
+    dataCheck = V.control.dataCheck ~= 0,
+    screenScale = V.screenScale,
+    tyreLife = V.tyreLife,
+    tyreTemp = V.tyreTemp,
+    wrongWay = V.wrongWay,
+    parkedCar = V.parkedCar,
+    flags = V.flags,
+    restart = V.restart,
+    raceProcedure = V.raceProcedure,
+    driverStint = V.driverStint,
+    replay = V.replay,
+    kmrPoints = { limit = V.kmr.points },
+    kmrRating = { dsqAt = tonumber(V.kmr.ratingDsq) or 0, on = tonumber(V.kmr.ratingDsq) ~= nil },
+    lobbyPos = V.lobbyPos,
+    eventName = V.event.name,
+    kmrStatsUrl = clean(field('kmr', 'statsUrl')),
+    baseUrl = clean(field('base', 'url')),
+    realName = V.base.realName == 1,
+    watch = V.roles.watch == 1,
+    realNameOffline = V.base.offline,
+    baseDownMax = fl(V.base.downMax),
+    baseDownPractice = V.base.downPractice,
+    persist = { seconds = V.base.persist },
+    baseRead = { seconds = V.base.read },
+    sessionLoop = { seconds = V.control.loop },
+    swapUnconfirmed = { seconds = V.driverSwap.unconfirmedSeconds },
     sendHz = 18,
-    gameHud = (function()
-      local v = tostring(K('gameHud') or ''):lower():gsub('%s', '')
-      return (v == 'show' or v == 'hideall') and v or 'hide'
-    end)(),
-    screens = structKey('screens', { autoSeconds = 5, closeGap = 2.5, noticeSeconds = 3, serverNoticeSeconds = 5,
-      messageSeconds = 5, pitBoxSeconds = 5, indicatorSeconds = 2, buttonSeconds = 10, controlSeconds = 3 }),
-    cockpit = { force = tonumber(K('forceCockpit')) == 1, camera = tonumber(K('cockpitCameraMode')) or 0,
-      interval = tonumber(K('cockpitCheckInterval')) or 0.05, exempt = tostring(K('cockpitExemptSteamIDs') or '') },
-    tow = bySession(
-      structKey('practiceTow', { mode = 'NONE', towSeconds = 0, repairFactor = 0, clearDsq = 1 }),
-      structKey('qualifyTow', QUALIFY_RULE),
-      structKey('raceTow', TOW_RULE)),
+    gameHud = V.event.gameHud and V.event.gameHud:lower(),
+    screens = V.screens,
+    cockpit = { force = V.cockpit.force == 1, camera = V.cockpit.camera, interval = V.cockpit.interval, exempt = V.cockpit.exempt },
+    tow = bySession(V.practiceTow, V.qualifyTow, V.raceTow),
     repair = {
-      base = REPAIR_FORMULA.baseSeconds,
-      wEngine = REPAIR_FORMULA.weightEngine,
-      wSuspension = REPAIR_FORMULA.weightSuspension,
-      wBody = REPAIR_FORMULA.weightBody,
+      base = V.repairFormula.baseSeconds,
+      wEngine = V.repairFormula.weightEngine,
+      wSuspension = V.repairFormula.weightSuspension,
+      wBody = V.repairFormula.weightBody,
     },
     damage = {
-      toeBent = DAMAGE.toeBent,
-      toeBroken = DAMAGE.toeBroken,
-      camberBent = DAMAGE.camberBent,
-      camberBroken = DAMAGE.camberBroken,
-      bodyRepair = DAMAGE.bodyRepair,
-      powertrainRepair = DAMAGE.powertrainRepair,
-      maxPunctured = DAMAGE.maxPunctured,
-      repairLaps = DAMAGE.repairLaps,
-      settleSeconds = DAMAGE.settleSeconds,
+      toeBent = V.damage.toeBent,
+      toeBroken = V.damage.toeBroken,
+      camberBent = V.damage.camberBent,
+      camberBroken = V.damage.camberBroken,
+      bodyRepair = V.damage.bodyRepair,
+      powertrainRepair = V.damage.powertrainRepair,
+      maxPunctured = V.damage.maxPunctured,
+      repairLaps = V.damage.repairLaps,
+      settleSeconds = V.damage.settleSeconds,
     },
     pit = {
-      closedSeconds = bySession(
-        tonumber(K('practiceClosedSeconds')) or 0,
-        tonumber(K('qualifyClosedSeconds')) or 0,
-        tonumber(K('raceClosedSeconds')) or 0),
-      rules = bySession(rule(K('practicePenalty'), -1), rule(K('qualifyPenalty'), -1), rule(K('racePenalty'), -1)),
+      closedSeconds = bySession(V.pitExit.practiceSeconds, V.pitExit.qualifySeconds, V.pitExit.raceSeconds),
+      rules = bySession(rule(V.pitExit.practice, -1), rule(V.pitExit.qualify, -1), rule(V.pitExit.race, -1)),
     },
     cutZones = cutZonesOf(src('cutZones')),
-    unpaid = bySession(rule(K('practiceSlowdownUnpaidPenalty'), 0), rule(K('qualifySlowdownUnpaidPenalty'), 0),
-      rule(K('raceSlowdownUnpaidPenalty'), 0)),
+    unpaid = bySession(rule(V.slowdown.practiceUnpaid, 0), rule(V.slowdown.qualifyUnpaid, 0), rule(V.slowdown.raceUnpaid, 0)),
   }
   c.raceProcedure.procedure = c.raceProcedure.procedure1
-  c.staffSteamIDs = tostring(K('staffSteamIDs') or '')
-  local staffPits = theme('staffPits') or {}
-  c.staffPits = { org = Pits.list(staffPits.org), tv = Pits.list(staffPits.tv) }
-  c.broadcastSteamIDs = tostring(K('broadcastSteamIDs') or '')
+  c.staffSteamIDs = V.roles.staff
+  c.staffPits = { org = Pits.list(V.staffPits.org), tv = Pits.list(V.staffPits.tv) }
+  c.broadcastSteamIDs = V.roles.broadcast
   c.classesText = tostring(src('classes') or '')
   c.themesOnServer = {}
-  for k in pairs(THEMES) do if theme(k) then c.themesOnServer[#c.themesOnServer + 1] = k end end
+  for k, fields in pairs(KEY_RULES) do if next(fields) and not KEY_NUMBERED[k] and theme(k) then c.themesOnServer[#c.themesOnServer + 1] = k end end
   table.sort(c.themesOnServer)
+  table.sort(bad, function(a, b) return a[1] .. ' ' .. a[2] < b[1] .. ' ' .. b[2] end)
+  c.bad = bad
   function c.inForce()
-    local byTheme = {}
-    for old, m in pairs(OLD) do
-      byTheme[m[1]] = byTheme[m[1]] or {}
-      local v = K(old)
-      if old:match('Penalty$') or old:match('Unpaid') or old == 'pitStopMode' or old == 'penaltyMode' then v = tostring(v):upper() end
-      if type(m[4]) == 'number' and tonumber(v) then v = tonumber(v) end
-      byTheme[m[1]][#byTheme[m[1]] + 1] = old .. '=' .. tostring(v)
-    end
     local lines = {}
-    for name, list in pairs(byTheme) do
-      table.sort(list)
-      lines[#lines + 1] = name .. ': ' .. table.concat(list, ' ')
+    for key, fields in pairs(KEY_RULES) do
+      if next(fields) and not KEY_NUMBERED[key] then
+        local list = {}
+        for f in pairs(fields) do
+          local v = V[key][f]
+          list[#list + 1] = f .. '=' .. (v == nil and '-' or tostring(v))
+        end
+        table.sort(list)
+        lines[#lines + 1] = key .. ': ' .. table.concat(list, ' ')
+      end
     end
     table.sort(lines)
-    lines[#lines + 1] = string.format('kmr: points=%s ratingDsq=%s', tostring(kmrPoints.limit), kmrRating.on and tostring(kmrRating.dsqAt) or '-')
-    lines[#lines + 1] = 'base: realName=' .. (c.realName and 1 or 0) .. ' offline=' .. c.realNameOffline .. ' downMax=' .. c.baseDownMax
-      .. ' downPractice=' .. c.baseDownPractice
-    lines[#lines + 1] = 'staffPits: org=' .. Pits.of(c.staffPits.org) .. ' tv=' .. Pits.of(c.staffPits.tv)
     return lines
   end
   return c
 end
 local config = build(function(key) return cfg[key] end)
 config.posList, config.staffPitsText = Pits.list, Pits.text
+function config.ok() return #config.bad == 0 end
 local function zoneReasons()
   for _, z in ipairs(config.cutZones) do TEXTS.reason[z.category] = string.format(TEXTS.cutZoneReason, tonumber(z.category:match('%d+'))) end
 end
@@ -1211,6 +1459,7 @@ do
       return table.concat(out, ' | ')
     end)
     into(config, c)
+    config.bad = c.bad
     config.staffPits.org, config.staffPits.tv = c.staffPits.org, c.staffPits.tv
     zoneReasons()
     config.rolesNow()
@@ -1422,7 +1671,7 @@ function Lock.update(now)
   end
 end
 sessionPart('lock', Lock, function()
-  return { reasons = { base = Lock.reasons.base, app = Lock.reasons.app } }
+  return { reasons = { base = Lock.reasons.base, app = Lock.reasons.app, keys = Lock.reasons.keys } }
 end, { 'held', 'renewT', 'LOCK_SECONDS', 'RENEW_SECONDS' })
 Teleport = { jumped = false, prevJust = false, own = false }
 function Teleport.frame(car)
@@ -1450,7 +1699,7 @@ ac.onCarJumped(0, function()
   ac.log('race-control: car jumped')
 end)
 ac.log('race-control: section=' .. tostring(__cfgSection__)
-  .. ' mode=' .. config.mode
+  .. ' mode=' .. tostring(config.mode)
   .. ' physics.allowed=' .. tostring(physics.allowed())
   .. ' ' .. table.concat(zoneLog, ' '))
 for _, key in ipairs({ 'screenScale', 'tyreLife', 'tyreTemp', 'wrongWay', 'stopAndGo', 'practiceTow', 'qualifyTow', 'raceTow', 'repairFormula', 'damage',
@@ -1459,8 +1708,9 @@ for _, key in ipairs({ 'screenScale', 'tyreLife', 'tyreTemp', 'wrongWay', 'stopA
 end
 ac.log('race-control: theme keys on the server: ' .. (#config.themesOnServer > 0 and table.concat(config.themesOnServer, ' ') or 'none (old keys)'))
 for _, line in ipairs(config.inForce()) do ac.log('race-control: in force ' .. line) end
+for _, b in ipairs(config.bad) do ac.log('race-control: key ' .. b[1] .. ' field ' .. b[2] .. ' out of its rule: entry refused') end
 ac.log('race-control: stopAndGo mode in force: ' .. (config.sg and 'SG' or 'HOLD'))
-if math.abs((tonumber(sim.pitsSpeedLimit) or 0) - config.pitSpeedLimit) > 0.5 then
+if config.pitSpeedLimit and math.abs((tonumber(sim.pitsSpeedLimit) or 0) - config.pitSpeedLimit) > 0.5 then
   ac.log(string.format('race-control: WARNING pitSpeedLimit %d differs from the server pit limiter (SPEED_KMH) %d',
     config.pitSpeedLimit, (tonumber(sim.pitsSpeedLimit) or 0)))
 end
@@ -1809,11 +2059,9 @@ local function rcLog(what, reason)
   ac.log('race-control: ' .. msg)
   if rcClipOf(what) then RcClip.want('penalty', tostring(what)) end
 end
-local NOTICE_SECONDS = config.screens.noticeSeconds
-local SERVER_NOTICE_SECONDS = config.screens.serverNoticeSeconds
 local function showNotice(title, text, item, seconds, flag)
   state.ui.notice = { title = title, text = text, item = item, flag = flag,
-    untilT = state.ui.clock + (seconds or NOTICE_SECONDS) }
+    untilT = state.ui.clock + (seconds or config.screens.noticeSeconds) }
 end
 CarsTick = { rows = {}, byIndex = {}, frame = false, nextT = 0, seq = 0 }
 do
@@ -4137,12 +4385,12 @@ local function onDriverSwapMessage(message)
   end
   if hasAny(low, A.swapClear) then
     state.swap.remaining = nil
-    state.swap.clearUntil = state.ui.clock + SERVER_NOTICE_SECONDS
+    state.swap.clearUntil = state.ui.clock + config.screens.serverNoticeSeconds
     return true
   end
   if hasAny(low, A.swapEarly) then
     state.swap.remaining = nil
-    showNotice(TEXTS.rcTitle, message, nil, SERVER_NOTICE_SECONDS)
+    showNotice(TEXTS.rcTitle, message, nil, config.screens.serverNoticeSeconds)
     local kicked = hasAny(low, A.kicked)
     ac.log('race-control: ACSM driver swap penalty: ' .. message)
     rcLog(kicked and 'Disqualified by ACSM' or 'ACSM penalty', message)
@@ -4201,7 +4449,7 @@ function SwapRecord.baseLine()
     local left = config.swapMinSeconds - since
     ac.log(string.format('race-control: swap: the driver before left %d s ago, wait %.0f s', since, math.max(left, 0)))
     if left <= 0 then
-      sw.clearUntil = state.ui.clock + SERVER_NOTICE_SECONDS
+      sw.clearUntil = state.ui.clock + config.screens.serverNoticeSeconds
       sw.clearElapsed = since
     else
       sw.remaining, sw.remainingT, sw.fromPeers = left, state.ui.clock, true
@@ -5084,7 +5332,7 @@ do
     Audit.items[#Audit.items + 1] = { t = serverTimeMs(), src = src, text = tostring(text), area = area }
     if #Audit.items > MAX_ITEMS then table.remove(Audit.items, 1) end
     if window and (area == nil or area == 'rc') then
-      showNotice(TEXTS.rcTitle, tostring(text), nil, SERVER_NOTICE_SECONDS)
+      showNotice(TEXTS.rcTitle, tostring(text), nil, config.screens.serverNoticeSeconds)
     elseif window and Audit.allow(area) then
       Audit.window = { { src = src, text = tostring(text) } }
     end
@@ -5464,7 +5712,7 @@ do
   local LOST = 'Connection Issue - The server seems to be unavailable.'
   if ac.onMessage then
     ac.onMessage(function(title, description)
-      if not ServerGuard.ok() then return end
+      if not ServerGuard.ok() or not config.ok() then return end
       local t, d = tostring(title or ''), tostring(description or '')
       local text = d ~= '' and (t ~= '' and (t .. ' - ' .. d) or d) or t
       if Audit.blank(text) then return end
@@ -5490,7 +5738,7 @@ do
   end
 end
 ac.onChatMessage(function(message, senderCarIndex)
-  if not ServerGuard.ok() then return end
+  if not ServerGuard.ok() or not config.ok() then return end
   if type(message) ~= 'string' then return false end
   local server = fromServer(senderCarIndex)
   if server and Audit.blank(message) then return true end
@@ -5539,7 +5787,7 @@ ac.onChatMessage(function(message, senderCarIndex)
     local text = message
     if message:sub(1, #prefix) == prefix then text = message:sub(#prefix + 1):gsub('^%s+', '') end
     local nextRace = hasAny(low, DICT.kmr.nextRace)
-    if not nextRace then showNotice(TEXTS.kmrTitle, text, nil, SERVER_NOTICE_SECONDS) end
+    if not nextRace then showNotice(TEXTS.kmrTitle, text, nil, config.screens.serverNoticeSeconds) end
     local t, n = state.chat.stamp()
     state.kmrMessages[#state.kmrMessages + 1] = { text = text, sender = senderCarIndex, t = t, n = n }
     if not nextRace then Audit.add('KMR', text) end
@@ -5595,7 +5843,7 @@ ac.onChatMessage(function(message, senderCarIndex)
         TrackList.changed()
         ac.log('race-control: CODE-80 end')
       end
-      showNotice(TEXTS.rcTitle .. '  ' .. kind, message, nil, SERVER_NOTICE_SECONDS, kind)
+      showNotice(TEXTS.rcTitle .. '  ' .. kind, message, nil, config.screens.serverNoticeSeconds, kind)
       Audit.add('KMR', message)
       return true
     end
@@ -9030,7 +9278,7 @@ do
   local function done(what, detail)
     local text = detail and detail ~= '' and (what .. ' - ' .. detail) or what
     rcLog(TEXTS.rc.command, text)
-    showNotice(TEXTS.rcTitle, text, nil, SERVER_NOTICE_SECONDS)
+    showNotice(TEXTS.rcTitle, text, nil, config.screens.serverNoticeSeconds)
   end
   local function relax(what, reason)
     local l = state.list
@@ -9082,7 +9330,7 @@ do
     elseif what == 'DSQ' then
       carDsq(1, why)
       ac.log('race-control: DSQ by Racing Control command')
-      showNotice(TEXTS.rcTitle, string.format(TEXTS.dirDsqNotice, why), nil, SERVER_NOTICE_SECONDS)
+      showNotice(TEXTS.rcTitle, string.format(TEXTS.dirDsqNotice, why), nil, config.screens.serverNoticeSeconds)
     elseif what == 'KMR' then
       Audit.askPending = true
       return true
@@ -9217,7 +9465,7 @@ do
     return seq
   end
   ac.onSharedEvent('amxracing.race-control.desk', function(data)
-    if not Broadcast or not (Broadcast.on() or CarRead.isOrg(0)) or type(data) ~= 'string' or data == '' then return end
+    if not config.ok() or not Broadcast or not (Broadcast.on() or CarRead.isOrg(0)) or type(data) ~= 'string' or data == '' then return end
     local seq = tvLine(data)
     if seq then ac.broadcastSharedEvent('amxracing.race-control.desk.done', seq) end
   end)
@@ -23186,6 +23434,7 @@ do
     initializing = { 'yellow', 'sessionWaitTitle', 'sessionWaitInitializing', 'sessionWaitLocked' },
     unavailable = { 'red', 'serverUnavailableTitle', 'serverUnavailableLine', 'serverUnavailableOpen' },
     configuration = { 'red', 'sessionConfigTitle', 'sessionWaitConfiguration', 'sessionLockedShort' },
+    keys = { 'red', 'keysBadTitle', 'keysBadLine', 'keysBadFix' },
     other = { 'red', 'sessionOtherTitle', 'sessionOther' },
     extraRace = { 'base', 'sessionExtraTitle', 'sessionExtraRace', 'sessionExtraRace2', 'checkered' },
     extraLap = { 'base', 'sessionExtraTitle', 'sessionExtraLap', nil, 'checkered' },
@@ -23209,7 +23458,8 @@ do
     local line = TEXTS[b[3]]
     if b[3] == 'sessionOther' then line = string.format(line, Session.closeLeft())
     elseif b[3] == 'sessionReady' then line = string.format(line, TEXTS.sessionName[sim.raceSessionType] or '-', Session.id or 0)
-    elseif b[3] == 'serverWaitLine' then line = string.format(line, mmss(Session.serverLeft())) end
+    elseif b[3] == 'serverWaitLine' then line = string.format(line, mmss(Session.serverLeft()))
+    elseif b[3] == 'keysBadLine' then local k = config.bad[1] or {}; line = string.format(line, tostring(k[1] or '-'), tostring(k[2] or '-')) end
     Drag.group = nil
     drawFlagBox(vec2(x, y), vec2(x + bw, y + bh), s, BORDERS[b[1]], nil, TEXTS[b[2]], TITLES[b[1]], line, b[4] and TEXTS[b[4]] or '',
       b[5] or 'none')
@@ -25082,6 +25332,7 @@ local drawDesktopUI = (function()
 end)()
 function script.drawUI(exclusive)
   if not ServerGuard.ok() then return end
+  if not config.ok() then drawSessionWait() return end
   if not exclusive and Desktop.hudDrawn then
     Desktop.hudDrawn = false
     if not Desktop.hudBoth then
@@ -25499,25 +25750,25 @@ function script.drawUI(exclusive)
   Drag.finish(w, h)
 end
 local CarControls = {
-  enabled = config.cockpit.force,
-  mode = config.cockpit.camera,
-  interval = config.cockpit.interval,
   exempt = false,
+  exemptText = nil,
   timer = 0,
 }
-do
-  local me = tostring(ac.getUserSteamID() or '')
-  for id in config.cockpit.exempt:gmatch('[^|/]+') do
-    if id:match('^%s*(.-)%s*$') == me and me ~= '' then CarControls.exempt = true end
-  end
-end
 function CarControls.update(dt)
-  if not CarControls.enabled or CarControls.exempt or CarRead.isTv(0) or (Broadcast and Broadcast.orgOn and Broadcast.orgOn()) then return end
+  local K = config.cockpit
+  if K.exempt ~= CarControls.exemptText then
+    local me = tostring(ac.getUserSteamID() or '')
+    CarControls.exemptText, CarControls.exempt = K.exempt, false
+    for id in tostring(K.exempt or ''):gmatch('[^|/]+') do
+      if id:match('^%s*(.-)%s*$') == me and me ~= '' then CarControls.exempt = true end
+    end
+  end
+  if not K.force or CarControls.exempt or CarRead.isTv(0) or (Broadcast and Broadcast.orgOn and Broadcast.orgOn()) then return end
   if sim.isPaused or sim.isReplayActive then return end
   CarControls.timer = CarControls.timer + dt
-  if CarControls.timer < CarControls.interval then return end
+  if CarControls.timer < K.interval then return end
   CarControls.timer = 0
-  ac.setCurrentCamera(CarControls.mode)
+  ac.setCurrentCamera(K.camera)
 end
 Session = { id = nil, key = nil, index = -1, restarted = false, phase = 'troca', ready = false, event = nil, leaving = nil, askT = -1e9, busy = false,
   g = nil, pending = nil, gen = 0, loading = false, waitSince = nil, unavailable = false, failed = false, init = nil, reading = false, closeAt = nil,
@@ -25529,6 +25780,7 @@ end)
 Session.event = { load = true }
 function Session.waitReason()
   if Session.closeAt then return 'other' end
+  if not config.ok() then return 'keys' end
   if Session.ended then return 'ended' end
   if Session.serverSince then return 'serverWait' end
   if Session.pending or (Session.event and not Session.event.load) then return 'transition' end
@@ -25784,6 +26036,14 @@ function script.update(dt)
   Teleport.frame(car)
   OnlineQueue.update()
   AppLink.update()
+  if not config.ok() then
+    Lock.want('keys')
+    Lock.update()
+    RecordSync.base.serverUpdate()
+    OnlineQueue.web.update()
+    return
+  end
+  Lock.release('keys')
   local running = Session.update(car)
   Lock.update()
   if not running then
@@ -25849,7 +26109,7 @@ function script.update(dt)
   end
   if sw.remaining and state.ui.clock - sw.remainingT >= sw.remaining then
     sw.remaining = nil
-    sw.clearUntil = state.ui.clock + SERVER_NOTICE_SECONDS
+    sw.clearUntil = state.ui.clock + config.screens.serverNoticeSeconds
   end
   l.curLap = l.lastLap
   Intro.update(car)
