@@ -389,7 +389,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V397 - 2026.12.07'
+local RC_VERSION = 'V398 - 2026.12.07'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -9811,6 +9811,7 @@ do
     Flags.backNow = back == true
     return placeK, placeAhead
   end
+  Flags.restartPlace = restartPlace
   function Flags.restartOrder()
     restartPlace()
     local out = {}
