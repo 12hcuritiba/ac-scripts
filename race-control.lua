@@ -265,8 +265,15 @@ KEY_RULES = {
     ['reverse2'] = { k = 'n', min = -1 },
     ['toGrid2'] = { k = 's', o = { 'TRACK', 'GRID' } },
     ['green2'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
+    ['laps1'] = { k = 'n', min = 1 },
+    ['laps2'] = { k = 'n', min = 1 },
     ['greenArmSpline'] = { k = 'n', min = 0, max = 0.99 },
     ['greenSpline'] = { k = 'n', min = 0, max = 0.99 },
+    ['alignMeters'] = { k = 'n', min = 0 },
+    ['alignKmh'] = { k = 'n', min = 0 },
+    ['alignSeconds'] = { k = 'n', min = 0 },
+    ['approachM'] = { k = 'n', min = 0 },
+    ['limitSpline'] = { k = 'n', min = 0, max = 1 },
     ['maxKmh'] = { k = 'n', min = 0 },
     ['overSeconds'] = { k = 'n', min = 0 },
     ['speedLaps'] = { k = 'n', min = 1 },
@@ -279,35 +286,30 @@ KEY_RULES = {
     ['leaderSlowKmh'] = { k = 'n', min = 0 },
     ['slowFarKmh'] = { k = 'n', min = 0 },
     ['slowFarM'] = { k = 'n', min = 0 },
-    ['alignMeters'] = { k = 'n', min = 0 },
-    ['alignKmh'] = { k = 'n', min = 0 },
-    ['alignSeconds'] = { k = 'n', min = 0 },
-    ['approachM'] = { k = 'n', min = 0 },
-    ['limitSpline'] = { k = 'n', min = 0, max = 1 },
     ['pitExitSpline'] = { k = 'n', min = 0, max = 1 },
     ['abortSpline'] = { k = 'n', min = 0, max = 0.94 },
     ['abortEndSpline'] = { k = 'n', min = 0, max = 0.99 },
     ['abortTailSeconds'] = { k = 'n', min = 0 },
   },
   ['restart'] = {
-    ['gridDelay'] = { k = 'n', min = 0 },
+    ['standingToGrid'] = { k = 's', o = { 'TRACK', 'GRID' } },
+    ['standingGreen'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
     ['gridSeconds'] = { k = 'n', min = 0 },
+    ['rollingToGrid'] = { k = 's', o = { 'TRACK', 'GRID' } },
+    ['rollingGreen'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
+    ['laps'] = { k = 'n', min = 1 },
+    ['gridDelay'] = { k = 'n', min = 0 },
     ['lights'] = { k = 'n', min = 1 },
     ['stepSeconds'] = { k = 'n', min = 0 },
     ['releaseLight'] = { k = 'n', min = 1 },
     ['randomMin'] = { k = 'n', min = 0 },
     ['randomMax'] = { k = 'n', min = 0 },
-    ['jumpMeters'] = { k = 'n', min = 0 },
-    ['jumpLaps'] = { k = 'n', min = 1 },
-    ['screenLightsFrom'] = { k = 'n', min = 1 },
     ['prestartSeconds'] = { k = 'n', min = 0 },
-    ['abortSeconds'] = { k = 'n', min = 0 },
-    ['laps'] = { k = 'n', min = 1 },
-    ['standingToGrid'] = { k = 's', o = { 'TRACK', 'GRID' } },
-    ['rollingToGrid'] = { k = 's', o = { 'TRACK', 'GRID' } },
-    ['standingGreen'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
-    ['rollingGreen'] = { k = 's', o = { 'AUTO', 'MANUAL' } },
+    ['screenLightsFrom'] = { k = 'n', min = 1 },
+    ['jumpMeters'] = { k = 'n', min = 0 },
     ['greenWaitSeconds'] = { k = 'n', min = 0 },
+    ['jumpLaps'] = { k = 'n', min = 1 },
+    ['abortSeconds'] = { k = 'n', min = 0 },
   },
   ['pitExit'] = {
     ['practiceSeconds'] = { k = 'n', min = 0, off = '0' },
@@ -400,7 +402,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V399 - 2026.12.08'
+local RC_VERSION = 'V400 - 2026.12.08'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1405,7 +1407,7 @@ local function build(src)
     unpaid = bySession(rule(V.slowdown.practiceUnpaid, 0), rule(V.slowdown.qualifyUnpaid, 0), rule(V.slowdown.raceUnpaid, 0)),
   }
   c.raceProcedure.procedure = c.raceProcedure.procedure1
-  c.raceProcedure.toGrid, c.raceProcedure.green = c.raceProcedure.toGrid1, c.raceProcedure.green1
+  c.raceProcedure.toGrid, c.raceProcedure.green, c.raceProcedure.laps = c.raceProcedure.toGrid1, c.raceProcedure.green1, c.raceProcedure.laps1
   c.staffSteamIDs = V.roles.staff
   c.staffPits = { org = Pits.list(V.staffPits.org), tv = Pits.list(V.staffPits.tv) }
   c.broadcastSteamIDs = V.roles.broadcast
@@ -3237,6 +3239,7 @@ do
       R.abortTailSeconds = tonumber(body:match('|abortTailSeconds=([%d%.]+)')) or R.abortTailSeconds
       R.procedure = R[config.raceNo == 2 and 'procedure2' or 'procedure1']
       R.toGrid, R.green = R[config.raceNo == 2 and 'toGrid2' or 'toGrid1'], R[config.raceNo == 2 and 'green2' or 'green1']
+      R.laps = R[config.raceNo == 2 and 'laps2' or 'laps1']
       local cc = body:match('carClasses=([^|]*)')
       if cc and cc ~= '' and cc ~= config.carClassesText then
         local t = {}
@@ -10828,6 +10831,7 @@ do
     end
   end, nil, nil, { processPostponed = true })
   local function rule() return config.raceProcedure end
+  function Formation.laps() local r = rule() return r.procedure == 'ROLLING' and r.laps or 1 end
   local function toGrid(kind)
     if kind == 'relap' then return config.restart.rollingToGrid end
     if kind == 'regrid' then return config.restart.standingToGrid end
@@ -11546,7 +11550,7 @@ do
       Formation.prog, Formation.lastSp = 0, nil
     end
     if (start or Formation.phase == 'relap' or Formation.phase == 'regrid') and not (Formation.phase == 'regrid' and Formation.armed) and not Formation.gridT then
-      local need = Formation.phase == 'relap' and config.restart.laps - 0.5 or 0.5
+      local need = (Formation.phase == 'relap' and config.restart.laps or start and Formation.laps() or 1) - 0.5
       local rolling = Formation.phase == 'relap' or (start and r.procedure == 'ROLLING')
       local man, noGreen = rolling and manual(), false
       if not staff then
@@ -11575,7 +11579,7 @@ do
               if c and not c.isInPitlane and not Flags.offField(j) and not Formation.out[j] and CarRead.num(c.splinePosition) >= 0.5 then Formation.abortBehind[j] = true end
             end
           end
-          if start and r.procedure == 'ROLLING' and Formation.leader == 0 and Formation.prog >= 0.5 and sp >= r.abortSpline and sp < r.greenSpline
+          if start and r.procedure == 'ROLLING' and Formation.leader == 0 and Formation.prog >= need and sp >= r.abortSpline and sp < r.greenSpline
               and (Formation.stoppedCars(false) or Formation.fieldInverted()) then
             abortSend(serverTimeMs())
           end
@@ -18840,7 +18844,7 @@ float4 main(PS_IN pin) {
       local ss = ac.getSession(Session.index)
       if ss and ss.type == ac.SessionType.Race and (ss.durationMinutes or 0) <= 0 and (ss.laps or 0) > 0 then
         local lead = RaceTable.rows and RaceTable.rows[1]
-        return string.format('%s %d/%d', H.laps, math.max((lead and lead.laps or 0) - 1, 0), ss.laps)
+        return string.format('%s %d/%d', H.laps, math.max((lead and lead.laps or 0) - Flags.formation.laps(), 0), ss.laps)
       end
       local tot = Clock.ms('net', ss)
       return H.time .. ' ' .. hms(Clock.ms()) .. (tot and (' / ' .. Clock.durText(tot) .. Clock.realCut()) or '')
