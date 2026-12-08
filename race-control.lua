@@ -296,6 +296,7 @@ KEY_RULES = {
     ['screenLightsFrom'] = { k = 'n', min = 1 },
     ['prestartSeconds'] = { k = 'n', min = 0 },
     ['abortSeconds'] = { k = 'n', min = 0 },
+    ['laps'] = { k = 'n', min = 1 },
   },
   ['pitExit'] = {
     ['practiceSeconds'] = { k = 'n', min = 0, off = '0' },
@@ -388,7 +389,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V396 - 2026.12.07'
+local RC_VERSION = 'V397 - 2026.12.07'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -406,6 +407,7 @@ local TEXTS = {
     editedFileDetail = 'record %s - car %d - ban pending',
     standingRestart = 'Standing restart', standingRestartOff = 'Standing restart cancelled',
     standingStart = 'Standing start', start = 'Start', teamSetup = 'Team setup', tow = 'Tow', lights = 'Track lights',
+    procPit = 'pit during the procedure - fuel %.1f L, tyre life %s %%, pressure %s, repair %s',
     wrongDriver = 'Wrong driver', wrongWay = 'Wrong way', wrongWayOff = 'Wrong way cleared',
     hold = 'Hold %d s', sgServed = 'Stop & go served', sgServiced = 'Service at the pit - stop & go not served in this pit pass',
     parked = 'Car stopped on track', swapBox = 'DRIVER SWAP', swapInvalid = 'INVALID DRIVER SWAP', conn = 'Connection',
@@ -834,7 +836,7 @@ local TEXTS = {
   scrWeatherAnim = 'forecast in segments of 10 min', scrWeatherStatic = 'no forecast', scrWxPage = '< %d/%d >',
   scrWxTime = 'Local Time', scrWxSky = 'Sky', scrWxAir = 'Air / track / humidity', scrWxWind = 'Wind', scrWxRain = 'Rain', scrWxNext = 'Next',
   scrEvent = 'EVENT', scrEventInfo = 'event info', evStarts = ' - starts %s', evRaceN = 'RACE %d',
-  bc = { green = 'Green', lastLap = 'Last lap', extraLap = ' extra lap', red = 'Red', delayed = 'Delayed start', finished = 'Finished', yellow = 'Yellow', closed = 'Closed', formation = 'Formation', flagGreen = 'Green flag', flagRed = 'Red flag', startAborted = 'Start aborted',
+  bc = { green = 'Green', lastLap = 'Last lap', extraLap = ' extra lap', red = 'Red', delayed = 'Delayed start', finished = 'Finished', yellow = 'Yellow', closed = 'Closed', formation = 'Formation', align = 'Alignment', flagGreen = 'Green flag', flagRed = 'Red flag', startAborted = 'Start aborted',
     newForm = 'New formation lap', secLapS = 'Lap %d · sectors', secLapT = 'Lap %d · time', sess = { [1] = 'Practice', [2] = 'Qualifying', [3] = 'Race' },
     raceN = 'Race %d', lap = 'lap %d', sessEnd = 'End of %s', next = 'Next: %s', nextK = 'Next', laps = '%d L',
     callIn = 'inlap', callOut = 'outlap', pitClosed = 'Pit closed', opensIn = 'Opens in ', lastI = 'LL', bestI = 'BL', ftF = 'F', ftT = 'T',
@@ -917,7 +919,8 @@ local TEXTS = {
   srFree = 'Controls free - do not move before the lights go out', srGo = 'GREEN FLAG - GO GO',
   srGoLine = 'Standing restart', ssGoLine = 'Standing start - racing', srCancelled = 'Standing restart cancelled - red flag',
   srGridLocked = 'Stay on the grid - controls locked', srNoNode = 'no grid place AC_START_%d on this track',
-  dirStanding = 'STANDING RESTART', dirStandingOff = 'CANCEL RESTART',
+  dirStanding = 'STANDING RESTART', dirStandingOff = 'ABORT RESTART', dirRolling = 'ROLLING RESTART', dirGridTp = 'GRID TELEPORT', dirAbort = 'ABORT START', rlTitle = 'ROLLING RESTART',
+  replayProcPit = 'Pit during the procedure',
   flagRestart = 'Restart P%d - behind %s', flagRestartFirst = 'Restart P%d - first car',
   flagRestartSwap = 'Restart P%d - driver swap: back of the field, behind %s',
   sessionWaitTitle = 'PREPARING THE SESSION',
@@ -4350,6 +4353,7 @@ do
     TrackList.frozenSince = (frozenSince or '') ~= '' and tonumber(frozenSince) or nil
     TrackList.since = since
     if fe and TrackList.formRestore then TrackList.formRestore(fe, fo, fd, fp) end
+    if m[1] and TrackList.phaseRestore then TrackList.phaseRestore(m[13]) end
     return true
   end
   function TrackList.load()
@@ -4680,7 +4684,8 @@ do
     if sim.raceSessionType == ac.SessionType.Race then
       local given = Lap.startGiven ~= nil and Lap.startGiven()
       if opening and ((Lap.number() == 0 and not given) or (Lap.formRunning ~= nil and Lap.formRunning())) then m.form = true end
-      if P.pit.left and (state.restart ~= nil or state.postRed == true) then m.form = true end
+      if car.isInPitlane and state.redFlag ~= nil then m.form = true end
+      if P.pit.left and state.restart ~= nil then m.form = true end
     end
   end
   local function close(car, t, viaPit)
@@ -5824,22 +5829,13 @@ ac.onChatMessage(function(message, senderCarIndex)
     if kind then
       if DICT.code80Kinds[kind] then
         if not state.code80 then ac.log('race-control: CODE-80 start (' .. kind .. ')') end
-        local redDown = state.redFlag ~= nil and not state.restart
-        if redDown then
-          state.redFlag = nil
-          state.postRed = true
-          ac.log('race-control: red flag off: restart under the ' .. kind)
-          rcLog(TEXTS.rc.redOff, 'restart under the ' .. kind)
-        end
-        if state.code80 ~= kind or redDown then
+        if state.code80 ~= kind then
           state.code80 = kind
           TrackList.changed()
         end
       elseif kind == 'GREEN FLAG' and state.code80 then
-        if state.postRed and state.formationRestartGreen then state.formationRestartGreen(serverTimeMs()) end
         state.code80 = nil
         state.code80Ended = true
-        state.postRed = nil
         TrackList.changed()
         ac.log('race-control: CODE-80 end')
       end
@@ -6323,7 +6319,7 @@ function Rules.line(viaPit, g, lapCount)
   end
   local before = listDump()
   l.curLap = lapCount
-  local startHeld = state.formationPitHeld ~= nil and state.formationPitHeld()
+  local startHeld = (state.formationPitHeld ~= nil and state.formationPitHeld()) or state.postRed == true
   local frozen = (state.code80 ~= nil and config.code80Freeze) or state.redFlag ~= nil or state.restart ~= nil or startHeld
   if viaPit then
     local p = PitStops.pass
@@ -6355,7 +6351,7 @@ end
 function Rules.pitExit(p)
   local l = state.list
   if not p then return end
-  local startHeld = state.formationPitHeld ~= nil and state.formationPitHeld()
+  local startHeld = (state.formationPitHeld ~= nil and state.formationPitHeld()) or state.postRed == true
   local frozen = (state.code80 ~= nil and config.code80Freeze) or state.redFlag ~= nil or state.restart ~= nil or startHeld
   local sg = sgItem()
   if sg and not l.jumped and not frozen and not Lap.over and sg.expireLap <= l.curLap - 1 and applyExpiredDSQ({ sg }, true) then return end
@@ -8968,7 +8964,7 @@ do
       end
       return
     end
-    if state.code80 or state.redFlag or state.restart or (state.formationPitHeld and state.formationPitHeld()) or StopAndGo.serviced or not CarRead.parked(car) then return end
+    if state.code80 or state.redFlag or state.restart or state.postRed or (state.formationPitHeld and state.formationPitHeld()) or StopAndGo.serviced or not CarRead.parked(car) then return end
     if not (StopAndGo.drove or StopAndGo.resume) then return end
     StopAndGo.stopping = true
     StopAndGo.base = sgFields(sg)
@@ -9393,16 +9389,19 @@ do
     ac.log('race-control: red flag ' .. (on and 'on' or 'off') .. (reason ~= '' and (' - ' .. reason) or ''))
   end
   function RcCommand.flags(line, body, reason)
+    local A = function(key) return RcCommand.allowed == nil or RcCommand.allowed(key, true) end
     local red = body:upper():match('^%s*RC%s+REDFLAG%s+(%a+)')
-    if red == 'ALL' or red == 'OFF' then RcCommand.redFlag(red == 'ALL', reason) end
-    if body:upper():match('^%s*RC%s+GREEN%s+ALL') and not state.restart
-        and (state.redFlag or state.code80 or state.postRed) then
-      if state.formationRestartGreen then state.formationRestartGreen(serverTimeMs()) end
+    if red == 'ALL' and A('red') then RcCommand.redFlag(true, reason) end
+    if red == 'OFF' and A('rolling') then
+      RcCommand.redFlag(false, reason)
+      if RcCommand.restartBegin then RcCommand.restartBegin('relap') end
+    end
+    if body:upper():match('^%s*RC%s+GREEN%s+ALL') and A('green') then
       if state.code80 then state.code80Ended = true end
-      state.redFlag, state.code80, state.postRed = nil, nil, nil
+      state.code80 = nil
       TrackList.changed()
       rcLog(TEXTS.rc.green, reason ~= '' and reason or '-')
-      ac.log('race-control: green flag by Racing Control command (red flag down, CODE-80 over)')
+      ac.log('race-control: green flag by Racing Control command (CODE-80 over)')
     end
     local lights = body:upper():match('^%s*RC%s+LIGHTS%s+(%a+)%s+ALL')
     if (lights == 'RED' or lights == 'GREEN' or lights == 'AUTO') and (state.lights or 'AUTO') ~= lights then
@@ -9411,26 +9410,30 @@ do
       rcLog(TEXTS.rc.lights, lights)
       ac.log('race-control: track lights ' .. lights .. ' by Racing Control command')
     end
-    local rs, rsT = body:upper():match('^%s*RC%s+RESTART%s+(%a+)%s*@?(%d*)')
-    if rs == 'ALL' and state.redFlag and not state.restart then
-      state.restart = { t0 = tonumber(rsT) or math.ceil(serverTimeMs() / 5000) * 5000 }
+    local rs = body:upper():match('^%s*RC%s+RESTART%s+(%a+)')
+    if rs == 'ALL' and A('standing') then
       state.redFlag = nil
-      state.postRed = nil
+      state.postRed = true
+      if RcCommand.restartBegin then RcCommand.restartBegin('regrid') end
       TrackList.changed()
       rcLog(TEXTS.rc.standingRestart, reason ~= '' and reason or '-')
-      ac.log('race-control: standing restart command, time ' .. math.floor(state.restart.t0))
-    elseif rs == 'OFF' and state.restart then
+      ac.log('race-control: standing restart command: to the grid')
+    elseif rs == 'GRID' and A('grid') then
+      if RcCommand.gridTeleport and RcCommand.gridTeleport() then TrackList.changed() end
+    elseif rs == 'OFF' and A('abortRestart') then
       state.restart = nil
+      state.postRed = nil
       state.redFlag = { reason = reason ~= '' and reason or nil }
+      if RcCommand.restartOff then RcCommand.restartOff() end
       TrackList.changed()
       rcLog(TEXTS.rc.standingRestartOff, reason ~= '' and reason or '-')
     end
-    if body:upper():match('^%s*RC%s+START%s+ABORT%s+ALL%s*$') and state.formationAbort
+    if body:upper():match('^%s*RC%s+START%s+ABORT%s+ALL%s*$') and A('abortStart') and state.formationAbort
       and state.formationAbort(reason) then
       TrackList.changed()
     end
     local stT = body:upper():match('^%s*RC%s+START%s+ALL%s*@?(%d*)')
-    if stT and state.formationStart and state.formationStart(tonumber(stT)) then
+    if stT and A('start') and state.formationStart and state.formationStart(tonumber(stT) or math.ceil(serverTimeMs() / 5000) * 5000) then
       TrackList.changed()
     end
   end
@@ -9808,7 +9811,12 @@ do
     Flags.backNow = back == true
     return placeK, placeAhead
   end
-  Flags.restartPlace = restartPlace
+  function Flags.restartOrder()
+    restartPlace()
+    local out = {}
+    for k, e in ipairs(placeList) do out[k] = e.i end
+    return out
+  end
   local function restartText()
     if not Flags.restartUntil or sim.raceSessionType ~= ac.SessionType.Race then return nil end
     local k, ahead = restartPlace()
@@ -9819,7 +9827,7 @@ do
   local RESTART_WAIT = 10
   local function restartUpdate()
     local clock = state.ui.clock
-    if state.redFlag or state.restart then
+    if state.redFlag or state.restart or (Flags.formation and Flags.formation.restartFrom) then
       Flags.restartUntil = math.huge
       if state.redFlag and DriverTable.swapMs and DriverTable.swapMs >= TrackList.since and not Flags.mySwapMs then
         Flags.mySwapMs = DriverTable.swapMs
@@ -10011,7 +10019,7 @@ do
         Rules.sgAddSeconds(config.flags.yellowPassSG, string.format(TEXTS.yellowPassSG, carTag(i)), 'YP' .. string.format('%d', CarRead.number(i)))
       end
     end
-    if not Flags.localYellow or state.code80 or Flags.yellowOwn or Lap.lostControl() or (Flags.formation and Flags.formation.running()) then
+    if not Flags.localYellow or state.code80 or Flags.yellowOwn or Lap.lostControl() or (Flags.formation and Flags.formation.running()) or state.postRed then
       if next(yellowSide) then yellowSide = {} end
       return
     end
@@ -10420,6 +10428,7 @@ do
     rcLog(TEXTS.rc.standingRestart, string.format('grid place P%d', k))
   end
   function Flags.placeOnGrid(k) place(k, false) end
+  function Flags.teleportOnGrid(k) place(k, true) end
   local function forward(pos, from, look)
     local lx, lz = look.x or 0, look.z or 0
     local n = math.sqrt(lx * lx + lz * lz)
@@ -10471,7 +10480,7 @@ do
     if d >= offAt then
       local F = Flags.formation
       if F and (r.start or F.phase == 'red') then F.validStart(r.t0 + offAt, true) end
-      sr.go, sr.goT, sr.start = true, clock, r.start == true
+      sr.go, sr.goT, sr.start = true, clock, r.start == true and not r.re
       if sr.relPos then
         ac.log(string.format('race-control: standing restart: largest forward movement before the green %.2f m (tolerance %.2f m)',
           sr.creep, config.restart.jumpMeters))
@@ -10481,8 +10490,8 @@ do
       Flags.srGoUntil = clock + config.flags.greenSeconds
       Lock.release('restart')
       send('go')
-      ac.log('race-control: standing ' .. (r.start and 'start' or 'restart') .. ': lights out, green flag')
-      if not staff then rcLog(r.start and 'Standing start' or 'Standing restart', 'green flag') end
+      ac.log('race-control: standing ' .. (sr.start and 'start' or 'restart') .. ': lights out, green flag')
+      if not staff then rcLog(sr.start and 'Standing start' or 'Standing restart', 'green flag') end
       return
     end
     if not sr.placed and d >= gridAt then
@@ -10513,7 +10522,7 @@ do
     if Flags.onGrid and sr.relPos and not sr.jumped and moved > c.jumpMeters then
       sr.jumped = true
       ac.log(string.format('race-control: standing restart: jump start (%.2f m forward before the lights went out)', moved))
-      Rules.penalty(r.start and 'JSS' or 'JS', c.jumpLaps)
+      Rules.penalty(r.start and not r.re and 'JSS' or 'JS', c.jumpLaps)
     end
     local n = lit(d, lightsAt, step)
     if n > 0 then
@@ -10539,7 +10548,7 @@ do
     local line2 = (n == 0 and string.format(TEXTS.srLightsIn, math.max(math.ceil((lightsAt - d) / 1000), 0)))
       or (d >= releaseAt and not Flags.mySwapMs and TEXTS.srFree)
       or string.format(TEXTS.srLights, n, c.lights)
-    return { 1, 'start', r.start and TEXTS.ssTitle or TEXTS.srTitle, line1, line2 }
+    return { 1, 'start', r.start and not r.re and TEXTS.ssTitle or TEXTS.srTitle, line1, line2 }
   end
   function Flags.standingEnd()
     local r = state.restart
@@ -10722,6 +10731,35 @@ do
     return { 2, 'yellow', TEXTS.parkedFlagTitle, l[1], l[2], false }
   end
 end
+do
+  local Procedure = {}
+  function Procedure.allIn()
+    for _, r in ipairs(CarsTick.rows) do
+      if r.on and not r.staff and not r.c.isInPitlane then return false end
+    end
+    return true
+  end
+  function Procedure.allowed(key, received)
+    local F, r = Flags.formation, state.restart ~= nil
+    local red = state.redFlag ~= nil
+    local back = F ~= nil and F.restartFrom ~= nil
+    local phase = F and F.phase
+    local standing = config.raceProcedure.procedure == 'STANDING'
+    local startLap = F ~= nil and not back and (phase == 'lap' or phase == 'end')
+    local pits = received or Procedure.allIn()
+    if key == 'start' then return F ~= nil and not back and phase == 'end' and standing and not r end
+    if key == 'abortStart' then return startLap end
+    if key == 'red' then return not red end
+    if key == 'rolling' then return red and not standing and not back and pits end
+    if key == 'standing' then return red and standing and not back and pits end
+    if key == 'grid' then return back and (phase == 'regrid' or phase == 'end') and not r end
+    if key == 'abortRestart' then return back end
+    if key == 'vsc' then return not red and not back and not r and not startLap end
+    if key == 'green' then return state.code80 ~= nil and not red and not back and not r end
+    return true
+  end
+  RcCommand.allowed = Procedure.allowed
+end
 local Formation = {}
 do
   local ALIGNED_METERS = 3
@@ -10759,7 +10797,7 @@ do
     return next(Formation.locked) == nil and not (s and s.o ~= '')
   end
   function Formation.pitHeld()
-    return Formation.on() and Formation.phase ~= nil and Formation.phase ~= 'pre' and Formation.phase ~= 'red' and not Formation.pitPass
+    return Formation.on() and Formation.phase ~= nil and Formation.phase ~= 'pre' and Formation.phase ~= 'red' and Formation.restartFrom == nil and not Formation.pitPass
   end
   function Formation.menuHeld() return Formation.on() and Session.beforeStart() and not Formation.boxed end
   function Formation.raceText(n, short)
@@ -10779,7 +10817,8 @@ do
       boxed = false, placed = false, slot = {}, lastSlot = 0, boxLeave = false,
       gridSp = SESSION_NONE, abortLine = false, abortWay = false, abortTail = SESSION_NONE, abortBehind = SESSION_NONE, relightAt = SESSION_NONE, abortMs = SESSION_NONE,
       tries = 0, saved = SESSION_NONE,
-      started = false }
+      started = false,
+      restartFrom = SESSION_NONE, onTrack = SESSION_NONE, savedPhase = SESSION_NONE }
   end)
   local function tag(i) return string.format('#%s', tostring(CarRead.number(i))) end
   local function lapLen() return tonumber(sim.trackLengthM) or 0 end
@@ -11143,7 +11182,7 @@ do
       local now = serverTimeMs()
       local t0 = (all and any and now + T0_AFTER_ALL_MS)
         or (Formation.firstAligned and now >= Formation.firstAligned + r.alignSeconds * 1000 and now)
-      if t0 and Formation.stoppedCars(true) then
+      if t0 and not Formation.restartFrom and Formation.stoppedCars(true) then
         abortSend(now)
         return
       end
@@ -11158,14 +11197,14 @@ do
     end
   end
   function Formation.startNow(t0)
-    if Formation.phase ~= 'end' or Formation.t0 or state.restart then return false end
+    if Formation.phase ~= 'end' or Formation.restartFrom or Formation.t0 or state.restart then return false end
     Formation.t0 = t0 or serverTimeMs()
     ac.log('race-control: standing start: lights by the race direction at session time ' .. math.floor(Formation.t0))
     if not CarRead.isStaff(0) then rcLog(TEXTS.rc.standingStart, 'start given by the race direction') end
     return true
   end
   function Formation.abort(reason, quiet)
-    if not Formation.on() or (Formation.phase ~= 'lap' and Formation.phase ~= 'end') then return false end
+    if not Formation.on() or Formation.restartFrom or (Formation.phase ~= 'lap' and Formation.phase ~= 'end') then return false end
     Formation.t0, Formation.t0Sent, Formation.armed, Formation.goT = nil, -1e9, false, nil
     Formation.endT, Formation.aligned, Formation.firstAligned = nil, false, nil
     Lock.release('grid')
@@ -11181,9 +11220,10 @@ do
     formSave()
     return true
   end
-  local PHASE_LETTER = { pre = 'p', lap = 'l', ['end'] = 'e', red = 'r', done = 'd' }
+  local PHASE_LETTER = { pre = 'p', lap = 'l', ['end'] = 'e', red = 'r', done = 'd', relap = 'v', regrid = 'g' }
   function Formation.stateText()
-    return string.format('%s|%d', PHASE_LETTER[Formation.phase or ''] or '', state.restart and state.restart.start and 1 or 0)
+    local p = Formation.restartFrom and Formation.phase == 'end' and 'regrid' or Formation.phase
+    return string.format('%s|%d', PHASE_LETTER[p or ''] or '', state.restart and state.restart.start and not state.restart.re and 1 or 0)
   end
   function Formation.trackText()
     local s = Formation.saved
@@ -11266,6 +11306,57 @@ do
     formSave()
     ac.log('race-control: formation lap: red flag before the valid start, the procedure stopped')
   end
+  function Formation.restartBegin(kind)
+    if not Formation.on() or Formation.restartFrom or not (Formation.phase == 'done' or Formation.phase == 'red') then return false end
+    Formation.restartFrom, Formation.phase = Formation.phase, kind
+    Formation.locked, Formation.slot, Formation.lastSlot = {}, {}, 0
+    for k, i in ipairs(Flags.restartOrder()) do
+      Formation.locked[i], Formation.slot[i] = k, k
+      Formation.lastSlot = k
+    end
+    Formation.k = Formation.slot[0]
+    Formation.leader, Formation.prog, Formation.lastSp, Formation.leftGrid, Formation.lockT = nil, 0, nil, true, nil
+    Formation.giveBack, Formation.side, Formation.overSince, Formation.slowSince, Formation.overDone, Formation.slowDone, Formation.speedWarn = {}, {}, nil, nil, false, false, nil
+    Formation.endT, Formation.t0, Formation.t0Sent, Formation.armed, Formation.aligned, Formation.firstAligned, Formation.missed = nil, nil, -1e9, false, false, nil, false
+    Formation.pitStart, Formation.spun, Formation.limitDone, Formation.late, Formation.out = false, false, false, {}, {}
+    Flags.sr.go = false
+    ac.log(string.format('race-control: %s: order locked, place P%s', kind == 'relap' and 'rolling restart' or 'standing restart', tostring(Formation.k)))
+    if not CarRead.isStaff(0) then rcLog(kind == 'relap' and TEXTS.rc.raceRestart or TEXTS.rc.standingRestart, string.format('place P%s', tostring(Formation.k))) end
+    formSave()
+    return true
+  end
+  function Formation.restartOff()
+    if not Formation.restartFrom then return false end
+    Formation.phase, Formation.restartFrom = Formation.restartFrom, nil
+    Formation.t0, Formation.armed, Formation.aligned, Formation.endT, Formation.firstAligned = nil, false, false, nil, nil
+    Formation.giveBack, Formation.side, Formation.speedWarn = {}, {}, nil
+    Lock.release('grid')
+    ac.log('race-control: restart procedure aborted, back to the phase ' .. tostring(Formation.phase))
+    formSave()
+    return true
+  end
+  function Formation.gridTeleport()
+    if not (Formation.phase == 'regrid' or (Formation.phase == 'end' and Formation.restartFrom)) or Formation.t0 or state.restart then return false end
+    if Formation.phase == 'regrid' then Formation.phase, Formation.endT = 'end', state.ui.clock end
+    if not CarRead.isStaff(0) and Formation.k and not Formation.aligned and not Rules.dsqOn() and not Flags.mySwapMs and not state.hold then
+      Flags.teleportOnGrid(Formation.k)
+      Formation.aligned = true
+      rcLog(TEXTS.rc.standingRestart, string.format('teleported to grid place P%d', Formation.k))
+    end
+    formSave()
+    return true
+  end
+  local function pitLine(car)
+    local life, press = {}, {}
+    for w = 0, 3 do
+      local lf = CarRead.tyreLife(car, w, state.tyreLineKm[w] or 0)
+      life[#life + 1] = lf and string.format('%.0f', lf) or '-'
+      local wh = car.wheels and car.wheels[w]
+      local pr = wh and tonumber(wh.tyrePressure)
+      press[#press + 1] = pr and pr > 0 and string.format('%.1f', pr) or '-'
+    end
+    return string.format(TEXTS.rc.procPit, CarRead.num(car.fuel), table.concat(life, ','), table.concat(press, ','), tostring(state.repair.class or '-'))
+  end
   function Flags.formationUpdate(car)
     if not Formation.logged then
       Formation.logged = true
@@ -11295,6 +11386,11 @@ do
       if Formation.pitPass and not staff then Rules.finalize() end
       ac.log('race-control: formation lap: the start was given before this Racing Control started, no formation lap on this car')
       return
+    end
+    if Formation.savedPhase and not Formation.restartFrom and (Formation.phase == 'done' or Formation.phase == 'red') and not state.redFlag then
+      local kind = Formation.savedPhase
+      Formation.savedPhase = nil
+      Formation.restartBegin(kind)
     end
     if (Formation.phase == nil or Formation.phase == 'pre') and not state.redFlag then
       Formation.phase = 'lap'
@@ -11327,11 +11423,14 @@ do
     elseif Formation.abortTail and state.ui.clock >= Formation.abortTail then
       Formation.abortLine, Formation.abortTail = false, nil
     end
+    if Formation.restartFrom and state.redFlag then Formation.restartOff() end
     if Formation.phase == 'red' or (state.redFlag and not Formation.started and Formation.phase ~= 'done') then
       if Formation.phase ~= 'red' then redStop(car, staff) end
       return
     end
-    if Formation.phase == 'lap' then
+    local start = Formation.phase == 'lap'
+    if start or Formation.phase == 'relap' or Formation.phase == 'regrid' then
+      local need = Formation.phase == 'relap' and config.restart.laps - 0.5 or 0.5
       if not staff then
         if not Formation.leftGrid and car.position and dist(car.position, Formation.gridAt) > ALIGNED_METERS then
           Formation.leftGrid = true
@@ -11348,7 +11447,7 @@ do
           local d = sp - Formation.lastSp
           if d > 0.5 then d = d - 1 elseif d < -0.5 then d = d + 1 end
           local line = d > 0 and Formation.lastSp > 0.9 and sp < 0.1
-          if line and Formation.prog >= 0.5 then crossed = true end
+          if line and Formation.prog >= need then crossed = true end
           if line and Formation.abortWay then
             Formation.abortWay, Formation.prog, Formation.abortBehind = false, 0, {}
             for j in pairs(Formation.locked) do
@@ -11356,16 +11455,16 @@ do
               if c and not c.isInPitlane and not Flags.offField(j) and not Formation.out[j] and CarRead.num(c.splinePosition) >= 0.5 then Formation.abortBehind[j] = true end
             end
           end
-          if r.procedure == 'ROLLING' and Formation.leader == 0 and Formation.prog >= 0.5 and sp >= r.abortSpline and sp < Start.GREEN_SPLINE
+          if start and r.procedure == 'ROLLING' and Formation.leader == 0 and Formation.prog >= 0.5 and sp >= r.abortSpline and sp < Start.GREEN_SPLINE
               and (Formation.stoppedCars(false) or Formation.fieldInverted()) then
             abortSend(serverTimeMs())
           end
-          if r.procedure == 'ROLLING' and d > 0 and sp >= Start.GREEN_SPLINE and Formation.prog >= 0.5 then crossed = true end
+          if (Formation.phase == 'relap' or (start and r.procedure == 'ROLLING')) and d > 0 and sp >= Start.GREEN_SPLINE and Formation.prog >= need then crossed = true end
           Formation.prog = Formation.prog + math.max(d, 0)
         end
         Formation.lastSp = sp
       end
-      if r.procedure == 'ROLLING' and (crossed or green) then
+      if start and r.procedure == 'ROLLING' and (crossed or green) then
         Formation.phase = 'done'
         Formation.goT = state.ui.clock
         Flags.srGoUntil = state.ui.clock + config.flags.greenSeconds
@@ -11373,11 +11472,22 @@ do
         ac.log(string.format('race-control: rolling start: the leader at %.2f of the lap, green flag', sp or 0))
         if not staff then rcLog(TEXTS.rc.rollingStart, 'green flag') end
         formSave()
-      elseif r.procedure == 'STANDING' and green then
+      elseif Formation.phase == 'relap' and crossed then
+        local back = Formation.restartFrom
+        Formation.phase, Formation.restartFrom = 'done', nil
+        Formation.goT = state.ui.clock
+        Flags.srGoUntil = state.ui.clock + config.flags.greenSeconds
+        if back == 'red' then Formation.validStart(serverTimeMs()) end
+        state.postRed = nil
+        TrackList.changed()
+        ac.log(string.format('race-control: rolling restart: the leader at %.2f of the lap, green flag', sp or 0))
+        if not staff then rcLog(TEXTS.rc.raceRestart, 'green flag') end
+        formSave()
+      elseif start and r.procedure == 'STANDING' and green then
         Formation.phase = 'done'
         ac.log('race-control: standing start: the start was given while this car was back in its box')
         formSave()
-      elseif r.procedure == 'STANDING' and lc and Formation.prog >= 0.5 then
+      elseif (Formation.phase == 'regrid' or (start and r.procedure == 'STANDING')) and lc and Formation.prog >= 0.5 then
         local lp = slotPos(Formation.slot[Formation.leader])
         local left = lp and ((CarRead.num(ac.worldCoordinateToTrackProgress(lp)) - sp) % 1) * lapLen() or 0
         if left <= r.approachM or crossed then
@@ -11385,8 +11495,8 @@ do
           Formation.endT = state.ui.clock
           Formation.giveBack, Formation.side = {}, {}
           Formation.pitStart = Formation.pitStart or (not staff and car.isInPitlane)
-          ac.log('race-control: standing start: formation lap over, to the grid' .. (Formation.pitStart and ' (start from the pit lane)' or ''))
-          if not staff then rcLog(TEXTS.rc.standingStart, Formation.pitStart and 'start from the pit lane' or 'to the grid') end
+          ac.log('race-control: standing ' .. (Formation.restartFrom and 'restart' or 'start') .. ': formation lap over, to the grid' .. (Formation.pitStart and ' (start from the pit lane)' or ''))
+          if not staff then rcLog(Formation.restartFrom and TEXTS.rc.standingRestart or TEXTS.rc.standingStart, Formation.pitStart and 'start from the pit lane' or 'to the grid') end
           formSave()
         end
       end
@@ -11429,7 +11539,7 @@ do
         end
       end
     end
-    if Formation.phase == 'end' and green and not Formation.armed then
+    if Formation.phase == 'end' and green and not Formation.armed and not Formation.restartFrom then
       Formation.phase = 'done'
       Lock.release('grid')
       ac.log('race-control: standing start: the start was given while this car was back in its box')
@@ -11443,7 +11553,7 @@ do
       end
       if Formation.t0 and not state.restart and not Formation.armed then
         Formation.armed = true
-        state.restart = { t0 = Formation.t0, start = true, k = Formation.k }
+        state.restart = { t0 = Formation.t0, start = true, k = Formation.k, re = Formation.restartFrom ~= nil or nil }
         TrackList.changed()
         ac.log('race-control: standing start: lights')
       end
@@ -11454,7 +11564,14 @@ do
           carDsq(1, TEXTS.fmMissedStart)
         end
       end
-      if Formation.armed and not state.restart and Formation.phase ~= 'done' then Formation.phase = 'done'; formSave() end
+      if Formation.armed and not state.restart and Formation.phase ~= 'done' then
+        Formation.phase = 'done'
+        if Formation.restartFrom then
+          Formation.restartFrom, state.postRed = nil, nil
+          TrackList.changed()
+        end
+        formSave()
+      end
     end
     local sr = Flags.sr
     if r.procedure == 'STANDING' and Formation.phase == 'done' and CarsTick.frame and sr.go and sr.start and sr.relPos and car.position then
@@ -11481,6 +11598,16 @@ do
       end
     end
     if Formation.boxLeave and not car.isInPitlane then Formation.boxLeave = false end
+    local inProc = Formation.phase == 'lap' or Formation.phase == 'end' or Formation.phase == 'relap' or Formation.phase == 'regrid'
+    if staff or not inProc then
+      Formation.onTrack = nil
+    elseif not car.isInPitlane then
+      Formation.onTrack = true
+    elseif Formation.onTrack then
+      Formation.onTrack = nil
+      rcLog(TEXTS.rc.pit, pitLine(car))
+      AppLink.clipWant('pit', TEXTS.replayProcPit)
+    end
   end
   function Formation.zero()
     local p = Formation.phase
@@ -11497,13 +11624,15 @@ do
       local left = math.max(math.floor((sim.timeToSessionStart or 0) / 1000), 0)
       return { 2, 'start', TEXTS.fmTitle, string.format(TEXTS.fmCountdown, mmss(left)), TEXTS.fmCountdownLine }
     end
-    if p ~= 'lap' and p ~= 'end' then return nil end
+    if p ~= 'lap' and p ~= 'end' and p ~= 'relap' and p ~= 'regrid' then return nil end
     local r = rule()
+    local title = p == 'relap' and TEXTS.rlTitle or Formation.restartFrom and TEXTS.srTitle or TEXTS.fmTitle
+    local kind = p == 'relap' and 'yellow' or 'start'
     if p == 'end' then
       if state.restart then return nil end
       local line2 = Formation.pitStart and TEXTS.fmPitStart or (Formation.aligned and string.format(TEXTS.fmAligned, Formation.k or 0))
         or string.format(TEXTS.fmToGrid, Formation.k or 0)
-      return { 2, 'start', TEXTS.fmTitle, TEXTS.fmEnd, line2 }
+      return { 2, kind, title, TEXTS.fmEnd, line2 }
     end
     local at = byPlace()
     local me = Formation.locked[0]
@@ -11515,19 +11644,23 @@ do
       break
     end
     if Formation.speedWarn then line2, alert = Formation.speedWarn, true end
-    return { 2, 'start', TEXTS.fmTitle, string.format(TEXTS.startLimits, r.maxKmh, r.minKmh), line2, alert }
+    return { 2, kind, title, string.format(TEXTS.startLimits, r.maxKmh, r.minKmh), line2, alert }
   end
   Flags.formation = Formation
   state.formationStart = Formation.startNow
   state.formationAbort = Formation.abort
   state.formationRestartGreen = Formation.restartGreen
   state.formationPitHeld = Formation.pitHeld
-  Lap.formRunning = Formation.running
+  Lap.formRunning = function() return Formation.running() or Formation.phase == 'relap' or Formation.phase == 'regrid' end
   Lap.startGiven = Formation.startGiven
+  RcCommand.restartBegin = Formation.restartBegin
+  RcCommand.restartOff = Formation.restartOff
+  RcCommand.gridTeleport = Formation.gridTeleport
   PitStops.beforeFormation = Formation.before
   TrackList.formText = Formation.trackText
   TrackList.formRestore = Formation.trackRestore
   TrackList.stateText = Formation.stateText
+  TrackList.phaseRestore = Formation.trackPhase
   Clock.abortOf = function() return Formation.abortMs end
 end
 do
@@ -18546,6 +18679,8 @@ float4 main(PS_IN pin) {
       if sessionOver() or noRaceOver() then return 'end', T.finished end
       if state.redFlag then return 'red', BC.delayedNow() and T.delayed or T.red end
       if Lap.trackClosed() then return 'red', T.closed end
+      if Formation.phase == 'relap' then return 'code', T.yellow end
+      if Formation.restartFrom and (Formation.phase == 'regrid' or Formation.phase == 'end') then return 'none', T.align end
       if BC.formGreen() then
         if BC.abortUp() then return 'code', T.yellow, 'FCY' end
         return 'none', T.formation
@@ -24873,39 +25008,29 @@ local drawDesktopUI = (function()
       vx = confirmChip(TEXTS.dirBallast, 'ballast', vec2(vx + 96 * s, y - 1 * s), s, nil, function() acsm('ballast', TEXTS.dirAct.ballast) end)
       confirmChip(TEXTS.dirRestrictor, 'restrictor', vec2(vx, y - 1 * s), s, nil, function() acsm('restrictor', TEXTS.dirAct.restrictor) end)
       y = y + 22 * s
-      local x = confirmChip(TEXTS.flagRed, 'red', vec2(x0, y), s, PANEL_COLORS.red, function()
-        sendKmr('admin_say RC REDFLAG ALL', TEXTS.flagRed)
+      local function btn(text, key, color, x, fn, one)
+        if not RcCommand.allowed(key) then return chip(text, vec2(x, y), s, false, COLOR_OFF, nil) end
+        if one then return chip(text, vec2(x, y), s, false, color, fn) end
+        return confirmChip(text, key, vec2(x, y), s, color, fn)
+      end
+      local x = btn(TEXTS.dirStart, 'start', PANEL_COLORS.green, x0, function()
+        sendKmr(string.format('admin_say RC START ALL @%d', math.ceil(serverTimeMs() / 1000) * 1000 + 2000), TEXTS.dirStart)
       end)
-      local red = state.redFlag ~= nil
+      x = btn(TEXTS.dirAbort, 'abortStart', COLOR_ORANGE, x, function() sendKmr('admin_say RC START ABORT ALL', TEXTS.dirAbort) end)
+      x = btn(TEXTS.flagRed, 'red', PANEL_COLORS.red, x, function() sendKmr('admin_say RC REDFLAG ALL', TEXTS.flagRed) end)
+      x = btn(TEXTS.dirRolling, 'rolling', PANEL_COLORS.yellow, x, function() sendKmr('admin_say RC REDFLAG OFF ALL', TEXTS.dirRolling) end)
+      x = btn(TEXTS.dirStanding, 'standing', PANEL_COLORS.yellow, x, function() sendKmr('admin_say RC RESTART ALL', TEXTS.dirStanding) end)
+      x = btn(TEXTS.dirGridTp, 'grid', PANEL_COLORS.yellow, x, function() sendKmr('admin_say RC RESTART GRID ALL', TEXTS.dirGridTp) end)
+      x = btn(TEXTS.dirStandingOff, 'abortRestart', COLOR_ORANGE, x, function() sendKmr('admin_say RC RESTART OFF ALL', TEXTS.dirStandingOff) end)
       for _, sec in ipairs({ 60, 120, 180 }) do
-        x = chip(string.format(red and TEXTS.redVsc or TEXTS.dirVsc, sec), vec2(x, y), s, false, nil, function()
+        x = btn(string.format(TEXTS.dirVsc, sec), 'vsc', nil, x, function()
           sendKmr('virtual_safety_car_deploy ' .. sec, string.format(TEXTS.dirVsc, sec))
-          if state.redFlag then queueCommand('/kmr admin_say RC REDFLAG OFF ALL') end
-        end)
+        end, true)
       end
-      x = chip(TEXTS.redGreen, vec2(x, y), s, false, (red or state.code80 or state.postRed) and PANEL_COLORS.green or COLOR_OFF, function()
-        if state.redFlag or state.code80 or state.postRed then
-          if state.code80 then queueCommand('/kmr virtual_safety_car_deploy 1') end
-          sendKmr('admin_say RC GREEN ALL', TEXTS.redGreen)
-        else
-          Direction.status, Direction.statusT, Direction.statusColor = TEXTS.dirNoRed, state.ui.clock, PANEL_COLORS.yellow
-        end
-      end)
-      if Flags.formation and Flags.formation.phase == 'end' and not state.restart then
-        x = confirmChip(TEXTS.dirStart, 'start', vec2(x, y), s, PANEL_COLORS.green, function()
-          sendKmr(string.format('admin_say RC START ALL @%d', math.ceil(serverTimeMs() / 1000) * 1000 + 2000), TEXTS.dirStart)
-        end)
-      end
-      if red then
-        confirmChip(TEXTS.dirStanding, 'standing', vec2(x, y), s, PANEL_COLORS.yellow, function()
-          sendKmr(string.format('admin_say RC RESTART ALL @%d', math.ceil(serverTimeMs() / 1000) * 1000 + 2000),
-            TEXTS.dirStanding)
-        end)
-      elseif state.restart then
-        confirmChip(TEXTS.dirStandingOff, 'standingOff', vec2(x, y), s, PANEL_COLORS.red, function()
-          sendKmr('admin_say RC RESTART OFF ALL', TEXTS.dirStandingOff)
-        end)
-      end
+      btn(TEXTS.redGreen, 'green', PANEL_COLORS.green, x, function()
+        queueCommand('/kmr virtual_safety_car_deploy 1')
+        sendKmr('admin_say RC GREEN ALL', TEXTS.redGreen)
+      end, true)
       y = y + 22 * s
       x = confirmChip(TEXTS.dirNextSession, 'next', vec2(x0, y), s, nil, function() sendKmr('admin_next_session', TEXTS.dirNextSession) end)
       x = confirmChip(TEXTS.dirRestart, 'restart', vec2(x, y), s, nil, function() sendKmr('admin_restart_session', TEXTS.dirRestart) end)
