@@ -402,7 +402,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V400 - 2026.12.08'
+local RC_VERSION = 'V401 - 2026.12.08'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -23754,6 +23754,7 @@ local drawDesktopUI = (function()
   local drag = nil
   local moving = nil
   local sizing = nil
+  local COLOR_BTN_OFF = rgbm(0.45, 0.48, 0.5, 1)
   local function windowAt(id, W, H, w, h, s, resizable, anchored)
     local k = h / 1080
     local key = (anchored and 'rc.winat.' or 'rc.win.') .. id
@@ -25144,7 +25145,7 @@ local drawDesktopUI = (function()
       confirmChip(TEXTS.dirRestrictor, 'restrictor', vec2(vx, y - 1 * s), s, nil, function() acsm('restrictor', TEXTS.dirAct.restrictor) end)
       y = y + 22 * s
       local function btn(text, key, color, x, fn, one)
-        if not RcCommand.allowed(key) then return chip(text, vec2(x, y), s, false, COLOR_OFF, nil) end
+        if not RcCommand.allowed(key) then return chip(text, vec2(x, y), s, false, COLOR_BTN_OFF, nil) end
         if one then return chip(text, vec2(x, y), s, false, color, fn) end
         return confirmChip(text, key, vec2(x, y), s, color, fn)
       end
