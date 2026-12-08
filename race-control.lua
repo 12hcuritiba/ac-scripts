@@ -388,7 +388,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V395 - 2026.12.07'
+local RC_VERSION = 'V396 - 2026.12.07'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -25780,7 +25780,7 @@ end)
 Session.event = { load = true }
 function Session.waitReason()
   if Session.closeAt then return 'other' end
-  if not config.ok() then return 'keys' end
+  if not config.ok() and RecordSync.base.server.answerT then return 'keys' end
   if Session.ended then return 'ended' end
   if Session.serverSince then return 'serverWait' end
   if Session.pending or (Session.event and not Session.event.load) then return 'transition' end
