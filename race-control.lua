@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V406 - 2026.12.10'
+local RC_VERSION = 'V410 - 2026.12.11'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1824,7 +1824,8 @@ function CarRead.number(i)
     end
     CarRead.numberIndex = idx
   end
-  return idx[i] or ac.getDriverNumber(i) or i
+  local g = tostring(ac.getDriverNumber(i) or '')
+  return idx[i] or (g ~= '' and g) or '---'
 end
 CarRead.gridIndex = nil
 function CarRead.gridPlace(i)
@@ -2086,7 +2087,7 @@ local function mmss(seconds, fixed)
   return string.format('%d:%02d', math.floor(s / 60), s % 60)
 end
 local function driverTag()
-  return string.format('#%d %s', CarRead.number(0), tostring(ac.getDriverName(0) or ''))
+  return string.format('#%s %s', tostring(CarRead.number(0)), tostring(ac.getDriverName(0) or ''))
 end
 RC_CLIP, RC_CLIP_PREFIX, RcClip = {}, {}, { want = function() return false end }
 local function rcClipOf(what)
@@ -3279,7 +3280,7 @@ do
         local list, k = {}, 0
         for v in (nums .. ','):gmatch('([^,]*),') do
           k = k + 1
-          list[k] = tonumber(v)
+          list[k] = v ~= '' and v or nil
         end
         config.slotNumbers, config.slotNumbersText = list, nums
         CarRead.numberIndex, CarRead.gridIndex = nil, nil
@@ -3292,7 +3293,7 @@ do
         local list = nil
         if gt then
           list = {}
-          for v in gt:gmatch('%d+') do list[#list + 1] = tonumber(v) end
+          for v in gt:gmatch('%d+') do list[#list + 1] = v end
         end
         config.gridOrder, config.gridOrderText, CarRead.gridIndex = list, gt, nil
         ac.log('race-control: grid of our order from the base: ' .. (gt or 'none'))
@@ -9824,7 +9825,7 @@ do
     return ((pos - CarRead.num(car.splinePosition)) % 1) * len
   end
   local function carTag(i)
-    return string.format('#%d', CarRead.number(i))
+    return string.format('#%s', tostring(CarRead.number(i)))
   end
   local SWAP_RESEND = 5
   local LAST_S = 4294967295
@@ -10090,7 +10091,7 @@ do
       elseif clock - t >= config.flags.yellowGiveBackSeconds then
         Flags.giveBack[i] = nil
         ac.log(string.format('race-control: yellow flag overtake of car %d not given back: stop & go', i))
-        Rules.sgAddSeconds(config.flags.yellowPassSG, string.format(TEXTS.yellowPassSG, carTag(i)), 'YP' .. string.format('%d', CarRead.number(i)))
+        Rules.sgAddSeconds(config.flags.yellowPassSG, string.format(TEXTS.yellowPassSG, carTag(i)), 'YP' .. tostring(CarRead.number(i)))
       end
     end
     if not Flags.localYellow or state.code80 or Flags.yellowOwn or Lap.lostControl() or (Flags.formation and Flags.formation.running()) or state.postRed then
