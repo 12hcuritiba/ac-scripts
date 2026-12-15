@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V410 - 2026.12.11'
+local RC_VERSION = 'V416 - 2026.12.14'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -974,6 +974,9 @@ local TEXTS = {
   sessionEndedTitle = 'END OF SESSION',
   sessionEndedLine = 'Server not answering / connection failure',
   sessionEndedFree = 'Session disconnected - controls released',
+  sessionStaleTitle = 'Old session',
+  sessionStaleLine = 'This session has already ended on the server',
+  sessionStaleFree = 'Leave and reconnect - controls released',
   serverWaitTitle = 'SERVER NOT ANSWERING / CONNECTION FAILURE',
   serverWaitLine = 'End of the session in %s',
   serverWaitAsk = 'Asking again every 20 s',
@@ -1704,7 +1707,7 @@ function Lock.update(now)
   for reason, untilT in pairs(Lock.reasons) do
     if clock >= untilT then Lock.release(reason) end
   end
-  if next(Lock.reasons) then
+  if next(Lock.reasons) and not Session.ended then
     if now or not Lock.held or clock - Lock.renewT >= Lock.RENEW_SECONDS then
       physics.lockUserControlsFor(Lock.LOCK_SECONDS)
       Lock.held, Lock.renewT = true, clock
@@ -2931,6 +2934,7 @@ do
         local clkRead = tonumber(tostring(res.body or ''):match('"clkRead":(%-?%d+)'))
         local clkStart = tonumber(tostring(res.body or ''):match('"clkStart":(%-?%d+)'))
         if clkRead and clkStart and src.now and Record.sameSession(src.key, Record.key()) and B.clockTime then B.clockTime(clkRead, clkStart) end
+        if src.now and Record.sameSession(src.key, Record.key()) then Session.baseClosed(tostring(res.body or ''):match('"closed":1') ~= nil) end
         if askRr or askName or askPush then
           local okJ, data = pcall(JSON.parse, tostring(res.body or ''))
           if not okJ or type(data) ~= 'table' then data = {} end
@@ -10948,7 +10952,7 @@ do
     return string.format(TEXTS.pgLine, t, Formation.k or 0), 'green'
   end
   function Formation.byTrack() return Formation.on() and toGrid() == 'TRACK' end
-  function Formation.menuHeld() return Formation.on() and Session.beforeStart() and not Formation.boxed end
+  function Formation.menuHeld() return Formation.on() and Session.beforeStart() and not Formation.boxed and not Session.ended end
   function Formation.raceText(n, short)
     local R, T = config.raceProcedure, TEXTS.bc
     local S, K = short and T.snShort or T.snStart, short and T.snShortKmr or T.snStartKmr
@@ -23902,6 +23906,7 @@ do
     ready = { 'green', 'sessionReadyTitle', 'sessionReady', 'sessionReadyFree' },
     ended = { 'base', 'sessionEndedTitle', 'sessionEndedLine', 'sessionEndedFree', 'checkered' },
     serverWait = { 'yellow', 'serverWaitTitle', 'serverWaitLine', 'serverWaitAsk' },
+    stale = { 'red', 'sessionStaleTitle', 'sessionStaleLine', 'sessionStaleFree' },
   }
   local BORDERS = { yellow = BORDER_YELLOW, red = BORDER_RED, base = BORDER_BASE, green = BORDER_GREEN }
   local TITLES = { yellow = BORDER_YELLOW, red = BORDER_RED, base = COLOR_TITLE, green = PANEL_COLORS.green }
@@ -23928,7 +23933,7 @@ do
   function Desktop.sessionFinale()
     local r = Session.waitReason()
     if not r then return nil end
-    if r == 'ended' and state.ui.clock >= (Session.endedUntil or 0) then drawSessionWait() return nil end
+    if (r == 'ended' or r == 'stale') and state.ui.clock >= (Session.endedUntil or 0) then drawSessionWait() return nil end
     finale = true
     return 'finalize'
   end
@@ -26255,7 +26260,7 @@ function CarControls.update(dt)
 end
 Session = { id = nil, key = nil, index = -1, restarted = false, phase = 'troca', ready = false, event = nil, leaving = nil, askT = -1e9, busy = false,
   g = nil, pending = nil, gen = 0, loading = false, waitSince = nil, unavailable = false, failed = false, init = nil, reading = false, closeAt = nil,
-  closed = false, readyUntil = nil, ended = false, endedUntil = nil, serverSince = nil, confirm = false }
+  closed = false, readyUntil = nil, ended = false, endedUntil = nil, serverSince = nil, confirm = false, stale = false, closedId = nil, wsT = nil }
 ac.onSessionStart(function(index, restarted)
   Session.event = { index = index, restarted = restarted == true }
   ac.log(string.format('race-control: session start event (index %d, restarted %s)', index, tostring(restarted)))
@@ -26264,7 +26269,7 @@ Session.event = { load = true }
 function Session.waitReason()
   if Session.closeAt then return 'other' end
   if not config.ok() and RecordSync.base.server.answerT then return 'keys' end
-  if Session.ended then return 'ended' end
+  if Session.ended then return Session.stale and 'stale' or 'ended' end
   if Session.serverSince then return 'serverWait' end
   if Session.pending or (Session.event and not Session.event.load) then return 'transition' end
   if not Session.id then
@@ -26334,7 +26339,7 @@ do
     Session.id, Session.key, Session.ready, Session.init = nil, nil, false, nil
     Session.gen, Session.busy, Session.askT = Session.gen + 1, false, -1e9
     Session.waitSince, Session.unavailable, Session.failed, Session.reading, Session.readAt, Session.readyUntil = nil, false, false, false, nil, nil
-    Session.ended, Session.serverSince, Session.confirm = false, nil, false
+    Session.ended, Session.serverSince, Session.confirm, Session.stale, Session.closedId, Session.wsT = false, nil, false, false, nil, nil
     Session.pending = { index = ev.index, restarted = ev.restarted, from = Session.index }
     Lock.want('base')
     ac.log(string.format('race-control: turn to the session %d told by the game (restarted %s)', ev.index, tostring(ev.restarted)))
@@ -26379,15 +26384,19 @@ do
       ac.log(string.format('race-control: session %d: id %d of the base', index, id))
     end)
   end
+  local WS_ASK = { message_type = 16, message = { Check = true } }
+  ac.onSharedEvent('ACSM_WS_RECEIVE_17', function() if Session.ready then Session.wsT = state.ui.clock end end)
   local infoT, infoBusy = -1e9, false
   local function serverOn()
     if Session.serverSince and not Session.ended and state.ui.clock - Session.serverSince >= UNAVAILABLE then
       Session.endedUntil = state.ui.clock + config.screens.noticeSeconds
       Session.ended = true
     end
+    if Session.wsT and state.ui.clock - Session.wsT >= UNAVAILABLE then Session.connectionLost('no answer of the websocket of the ACSM') end
     local ip, port = ac.getServerIP(), CarRead.num(ac.getServerPortHTTP())
     if infoBusy or not ip or port <= 0 or state.ui.clock - infoT < ASK_GAP then return end
     infoBusy, infoT = true, state.ui.clock
+    ac.broadcastSharedEvent('ACSM_WS_SEND', WS_ASK)
     WebQueue.request('GET', string.format('http://%s:%d/INFO', ip, port), nil, nil, function(err, res)
       infoBusy = false
       if not err and res and tonumber(res.status) == 200 then Session.serverSince = nil return end
@@ -26395,11 +26404,17 @@ do
     end)
   end
   function Session.serverLeft() return math.max(math.ceil(UNAVAILABLE - (state.ui.clock - (Session.serverSince or state.ui.clock))), 0) end
-  function Session.connectionLost()
+  function Session.connectionLost(why)
     if Session.ended or not Session.ready then return end
     Session.endedUntil = state.ui.clock + config.screens.noticeSeconds
     Session.ended = true
-    ac.log('race-control: the game lost the server: end of the session')
+    ac.log('race-control: ' .. (why or 'the game lost the server') .. ': end of the session')
+  end
+  function Session.baseClosed(closed)
+    if not closed or not Session.id or not Session.ready then Session.closedId = nil return end
+    if Session.closedId ~= Session.id then Session.closedId = Session.id return end
+    Session.stale = true
+    Session.connectionLost('the run of this session closed in the base')
   end
   local function started()
     local B = RecordSync.base
