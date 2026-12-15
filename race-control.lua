@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V419 - 2026.12.15'
+local RC_VERSION = 'V420 - 2026.12.15'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -26317,10 +26317,11 @@ function Session.carFinished(car)
 end
 do
   local ASK_GAP, UNAVAILABLE, CLOSE_SECONDS, WAIT_GAP = 20, 120, 10, 5
+  function Session.timed(s) return (s.durationMinutes or 0) > 0 and (s.type ~= ac.SessionType.Race or s.isTimedRace) end
   local function extraTime()
     local s = ac.getSession(Session.index)
     if not s then return false end
-    if (s.durationMinutes or 0) > 0 and (s.type ~= ac.SessionType.Race or s.isTimedRace) then
+    if Session.timed(s) then
       return Flags.timeSeen == true and CarRead.num(sim.sessionTimeLeft) <= 0
     end
     return Flags.ending == 'raceOver' or Flags.ending == 'finished'
@@ -26410,6 +26411,13 @@ do
   local WS_ASK = { message_type = 16, message = { Check = true } }
   ac.onSharedEvent('ACSM_WS_RECEIVE_17', function() if Session.ready then Session.wsT = state.ui.clock end end)
   local infoT, infoBusy = -1e9, false
+  local function aheadOfGame(body)
+    if Session.phase ~= 'esgotado' and Session.phase ~= 'terminou' and Session.phase ~= 'resultados' then return false end
+    local s = ac.getSession(Session.index)
+    if not s or not Session.timed(s) then return false end
+    local left = tonumber(tostring(body or ''):match('"timeleft"%s*:%s*(%-?%d+)'))
+    return left ~= nil and left * 1000 - CarRead.num(sim.sessionTimeLeft) >= ASK_GAP * 1000
+  end
   local function serverOn()
     if Session.serverSince and not Session.ended and state.ui.clock - Session.serverSince >= UNAVAILABLE then
       Session.endedUntil = state.ui.clock + config.screens.noticeSeconds
@@ -26422,7 +26430,7 @@ do
     ac.broadcastSharedEvent('ACSM_WS_SEND', WS_ASK)
     WebQueue.request('GET', string.format('http://%s:%d/INFO', ip, port), nil, nil, function(err, res)
       infoBusy = false
-      if not err and res and tonumber(res.status) == 200 then Session.serverSince = nil return end
+      if not err and res and tonumber(res.status) == 200 and not aheadOfGame(res.body) then Session.serverSince = nil return end
       Session.serverSince = Session.serverSince or state.ui.clock
     end)
   end
