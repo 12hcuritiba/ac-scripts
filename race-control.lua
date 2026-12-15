@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V416 - 2026.12.14'
+local RC_VERSION = 'V417 - 2026.12.15'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1814,6 +1814,8 @@ function CarRead.isOrg(i)
   return s ~= nil and s.what == 'org'
 end
 CarRead.numberIndex = nil
+CarRead.numberOf = {}
+function CarRead.numberRule(signup, skin, folder) return signup or skin or folder end
 function CarRead.number(i)
   local idx = CarRead.numberIndex
   if not idx then
@@ -1825,27 +1827,26 @@ function CarRead.number(i)
         if c then idx[c.index] = n end
       end
     end
-    CarRead.numberIndex = idx
+    CarRead.numberIndex, CarRead.numberOf = idx, {}
   end
-  local g = tostring(ac.getDriverNumber(i) or '')
-  return idx[i] or (g ~= '' and g) or '---'
+  local n = CarRead.numberOf[i]
+  if n then return n end
+  local skin = tostring(ac.getCarSkinID(i) or '')
+  n = CarRead.numberRule(idx[i], (config.liveries or {})[tostring(ac.getCarID(i) or '') .. '/' .. skin], skin:match('^(%d%d?%d?%d?)%f[%D]')) or '---'
+  CarRead.numberOf[i] = n
+  return n
 end
 CarRead.gridIndex = nil
 function CarRead.gridPlace(i)
   local list = config.gridOrder
   if not list then return nil end
-  local idx = CarRead.gridIndex
-  if not idx then
-    idx = {}
-    local at, slotOf = {}, ac.getCar.serverSlot
+  local at = CarRead.gridIndex
+  if not at then
+    at = {}
     for k, n in ipairs(list) do at[n] = k end
-    for k, n in pairs(config.slotNumbers or {}) do
-      local c = slotOf and at[n] and slotOf(k - 1)
-      if c then idx[c.index] = at[n] end
-    end
-    CarRead.gridIndex = idx
+    CarRead.gridIndex = at
   end
-  return idx[i]
+  return at[CarRead.number(i)]
 end
 function CarRead.num(v) return tonumber(v) or 0 end
 function CarRead.carHit(c) return c ~= nil and (tonumber(c.collidedWith) or 0) > 0 end
@@ -2115,7 +2116,7 @@ end
 CarsTick = { rows = {}, byIndex = {}, frame = false, nextT = 0, seq = 0 }
 do
   local stale = {}
-  ac.onClientConnected(function(i) stale[i] = true end)
+  ac.onClientConnected(function(i) stale[i] = true; CarRead.numberOf[i] = nil end)
   ac.onClientDisconnected(function(i) stale[i] = true end)
   local function driver(r)
     local i = r.i
@@ -2823,8 +2824,9 @@ do
     local outDue = src.now and B.out.due and B.out.sid == Session.id
     local gridDue = src.now and B.grid.due and B.grid.sid == Session.id
     local lineDue = src.now and B.line.due and B.line.sid == Session.id
+    local entDue = src.now and Session.id ~= nil and B.entSid ~= Session.id
     local quiet = next(src.parts) == nil and not src.track and #src.rc == 0 and #src.laps == 0 and #src.traces == 0 and not exitDue and not (src.now and B.stat.due) and not natDue and not B.plan.due
-      and not askRr and not askName and not askPush and not outDue and not gridDue and not lineDue
+      and not askRr and not askName and not askPush and not outDue and not gridDue and not lineDue and not entDue
     if quiet then
       if not src.now then table.remove(B.old, 1) return end
       if now < B.idleT then return end
@@ -2867,6 +2869,10 @@ do
     if lineDue then B.line.due = false end
     local natJson = natDue and (',"nation":' .. jsonStr(nat)) or ''
     if natDue then B.natSent = nat end
+    local me0 = entDue and ac.getCar(0) or nil
+    local entJson = me0 and (',"ent":{"skin":' .. jsonStr(tostring(me0:skin() or '')) .. ',"name":' .. jsonStr(tostring(me0:driverName() or '')) .. ',"team":' .. jsonStr(tostring(me0:driverTeam() or ''))
+      .. ',"bal":' .. tostring(math.floor(tonumber(me0.ballast) or 0)) .. ',"res":' .. tostring(math.floor(tonumber(me0.restrictor) or 0)) .. '}') or ''
+    if me0 then B.entSid = Session.id end
     local planDone = src.now and B.plan.due or nil
     local asks = {}
     if askRr then B.rrDue(true); asks[#asks + 1] = '"rr":' .. jsonStr(askRr) end
@@ -2876,7 +2882,7 @@ do
     B.busy = true
     B.flight = { key = src.key, rc = lines, laps = lapLines, traces = traces }
     local body = '{"key":' .. jsonStr(src.key) .. ',"steam":' .. jsonStr(ac.getUserSteamID() or '') .. ',"car":' .. jsonStr(B.carKey()) .. ',"parts":{' .. table.concat(partTexts, ',') .. '}'
-      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. outJson .. gridJson .. lineJson
+      .. (track and (',"track":{"t":' .. track.t .. ',"x":' .. jsonStr(track.x) .. '}') or '') .. exitJson .. statJson .. natJson .. entJson .. outJson .. gridJson .. lineJson
       .. ',"lines":[' .. table.concat(lineParts, ',') .. '],"laps":[' .. table.concat(lapParts, ',') .. '],"traces":[' .. table.concat(traceParts, ',') .. ']'
       .. (planDone and (',"planDone":' .. jsonStr(planDone)) or '') .. (#asks > 0 and (',"ask":{' .. table.concat(asks, ',') .. '}') or '')
       .. (src.now and B.clockOut and B.clockOut() or '') .. '}'
@@ -2898,6 +2904,7 @@ do
           if gridDue then B.grid.due = true end
           if lineDue then B.line.due = true end
           if natDue then B.natSent = nil end
+          if me0 then B.entSid = nil end
           if askRr then B.rrRead(false) end
           if askName then B.nameRead(false, nil, err or status) end
           if not B.failLogged then
@@ -3290,6 +3297,13 @@ do
         CarRead.numberIndex, CarRead.gridIndex = nil, nil
         CarsTick.driversAgain()
         ac.log('race-control: official numbers of the cars from the tool of the organization: ' .. nums)
+      end
+      local lv = body:match('liveries=([^|]*)')
+      if lv and lv ~= config.liveriesText then
+        local map = {}
+        for key, n in lv:gmatch('([^;:]+):(%d+)') do map[key] = n end
+        config.liveries, config.liveriesText, CarRead.numberIndex = map, lv, nil
+        CarsTick.driversAgain()
       end
       local grid = body:match('grid=([%d,]*)')
       local gt = grid ~= '' and grid or nil
