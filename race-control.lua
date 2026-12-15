@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V420 - 2026.12.15'
+local RC_VERSION = 'V421 - 2026.12.15'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -11582,11 +11582,10 @@ do
   local function preGridLine(car)
     if car.isInPitlane then
       Formation.pgPit = Formation.pgPit + 1
-      local allowed = tonumber(rule().preGridLaps)
-      if allowed and allowed > 0 then
-        if Formation.pgPit > allowed then
-          rcLog(TEXTS.rc.formation, string.format('pre-grid: line %d in the pit lane, %d allowed - for the race direction', Formation.pgPit, allowed))
-        end
+      local allowed = tonumber(rule().preGridLaps) or 0
+      if Formation.pgPit <= allowed + 1 then return end
+      if allowed > 0 then
+        rcLog(TEXTS.rc.formation, string.format('pre-grid: line %d in the pit lane, %d allowed - for the race direction', Formation.pgPit, allowed + 1))
         return
       end
     end
