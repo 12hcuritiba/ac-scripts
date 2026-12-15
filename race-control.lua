@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V417 - 2026.12.15'
+local RC_VERSION = 'V418 - 2026.12.15'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -1840,13 +1840,17 @@ CarRead.gridIndex = nil
 function CarRead.gridPlace(i)
   local list = config.gridOrder
   if not list then return nil end
-  local at = CarRead.gridIndex
-  if not at then
-    at = {}
-    for k, n in ipairs(list) do at[n] = k end
-    CarRead.gridIndex = at
+  local idx = CarRead.gridIndex
+  if not idx then
+    idx = {}
+    local slotOf = ac.getCar.serverSlot
+    for k, s in ipairs(list) do
+      local c = slotOf and slotOf(s)
+      if c then idx[c.index] = k end
+    end
+    CarRead.gridIndex = idx
   end
-  return at[CarRead.number(i)]
+  return idx[i]
 end
 function CarRead.num(v) return tonumber(v) or 0 end
 function CarRead.carHit(c) return c ~= nil and (tonumber(c.collidedWith) or 0) > 0 end
@@ -3305,13 +3309,13 @@ do
         config.liveries, config.liveriesText, CarRead.numberIndex = map, lv, nil
         CarsTick.driversAgain()
       end
-      local grid = body:match('grid=([%d,]*)')
+      local grid = body:match('gridSlots=([%d,]*)')
       local gt = grid ~= '' and grid or nil
       if gt ~= config.gridOrderText then
         local list = nil
         if gt then
           list = {}
-          for v in gt:gmatch('%d+') do list[#list + 1] = v end
+          for v in gt:gmatch('%d+') do list[#list + 1] = tonumber(v) end
         end
         config.gridOrder, config.gridOrderText, CarRead.gridIndex = list, gt, nil
         ac.log('race-control: grid of our order from the base: ' .. (gt or 'none'))
