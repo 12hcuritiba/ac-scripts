@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V418 - 2026.12.15'
+local RC_VERSION = 'V419 - 2026.12.15'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -11310,8 +11310,13 @@ do
       Formation.placed = false
       return
     end
-    if not Formation.placed and not sim.isInMainMenu and toGrid() ~= 'TRACK' then
+    if not Formation.placed and not sim.isInMainMenu then
       Formation.placed = true
+      if toGrid() == 'TRACK' then
+        RcCommand.toPits()
+        ac.log('race-control: wait of the race: start by the track, the car back to the pits, place of our grid P' .. k)
+        return
+      end
       local pos = slotPos(k)
       if pos then
         physics.setCarPosition(0, pos, nil)
