@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V423 - 2026.12.16'
+local RC_VERSION = 'V424 - 2026.12.16'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -10926,6 +10926,13 @@ do
     local c = ac.getCar(i)
     return c and (i == 0 or c.isConnected) and c or nil
   end
+  function Formation.fieldCrossed(order)
+    for j in pairs(order) do
+      local c = alive(j)
+      if c and not c.isInPitlane and CarRead.num(c.splinePosition) >= 0.5 then return false end
+    end
+    return true
+  end
   local function moved(j)
     local r = CarsTick.byIndex[j]
     return r ~= nil and r.movedT ~= nil and Formation.lockT ~= nil and r.movedT >= Formation.lockT
@@ -11557,14 +11564,7 @@ do
       return
     end
     local r = rule()
-    if Formation.relGreen then
-      local all = true
-      for j in pairs(Formation.locked) do
-        local c = alive(j)
-        if c and not c.isInPitlane and CarRead.num(c.splinePosition) >= 0.5 then all = false break end
-      end
-      if all then Formation.relGreen = false end
-    end
+    if Formation.relGreen and Formation.fieldCrossed(Formation.locked) then Formation.relGreen = false end
     local staff = CarRead.isStaff(0)
     if Session.beforeStart() then
       Formation.phase = 'pre'
@@ -14553,6 +14553,9 @@ local function drawTextRight(text, font, size, xRight, y, color)
 end
 do
   local Lights = {}
+  local openUntil, greenEnd, crossing = -1, -1, false
+  local wasShut, srSeen, kmrSeen = nil, nil, nil
+  local function startGreen() return (crossing or state.ui.clock < greenEnd) and 'green|0|0|' or nil end
   local function procedure()
     local F = Flags.formation
     local race = sim.raceSessionType == ac.SessionType.Race
@@ -14570,17 +14573,22 @@ do
     if sr == 'go' then return 'green|0|0|' end
     if Start.phase == 'rules' or Start.phase == 'formation' or Start.phase == 'release' then return 'red|5|0|' end
     if Start.phase == 'go' then return 'green|0|0|' end
-    if not (F and F.on()) then return nil end
+    if not (F and F.on()) then return startGreen() end
     local ms = F.releaseInMs()
     if ms then return 'off|' .. math.min(5, math.ceil(ms / 60000)) .. '|0|' end
     local p = F.phase
     if p == 'pre' or p == 'pregrid' or p == 'gridwait' then return 'off|0|0|' end
     if F.relGreen then return 'green|0|0|' end
     if F.approach then return 'red|5|0|' end
+    local sg = startGreen()
+    if sg then return sg end
     if p == 'lap' or p == 'end' then return 'off|0|0|' end
     return nil
   end
-  local function session() return Session.beforeStart() and 'auto' or 'green|0|0|' end
+  local function session()
+    if sim.raceSessionType ~= ac.SessionType.Race then return state.ui.clock < openUntil and 'green|0|0|' or 'off|0|0|' end
+    return Session.beforeStart() and 'auto' or 'off|0|0|'
+  end
   function Lights.pitClosed(start)
     return isPitClosed() or (start == true and Flags.formation ~= nil and Flags.formation.pitHeld(true))
   end
@@ -14619,6 +14627,15 @@ do
       pitSent, pitSentT = pit, state.ui.clock
       ac.broadcastSharedEvent('race-control.pit', pit)
     end
+    local shut = up or Lap.trackClosed()
+    if shut then openUntil = -1 elseif wasShut then openUntil = state.ui.clock + config.flags.greenSeconds end
+    wasShut = shut
+    if up or Session.beforeStart() then crossing, greenEnd = false, -1 end
+    local sr, kmr = Flags.srGoUntil or 0, Start.goUntil or 0
+    if (srSeen and sr > srSeen) or (kmrSeen and kmr > kmrSeen) then crossing, greenEnd = true, -1 end
+    srSeen, kmrSeen = sr, kmr
+    local F = Flags.formation
+    if crossing and F.fieldCrossed(F.on() and F.locked or Start.locked) then crossing, greenEnd = false, state.ui.clock + config.flags.greenSeconds end
     procNow = procedure() or false
     local g = procNow or session()
     if g ~= gantrySent or state.ui.clock - gantrySentT >= 2 then
