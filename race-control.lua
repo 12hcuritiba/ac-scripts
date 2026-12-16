@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V421 - 2026.12.15'
+local RC_VERSION = 'V423 - 2026.12.16'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -5657,10 +5657,9 @@ do
 end
 local Start = {}
 do
-  local TRACK_EVENT = 'race-control.start'
   Start.reset = sessionPart('start', Start, function()
     return { phase = SESSION_NONE, maxKmh = SESSION_NONE, minKmh = SESSION_NONE, farM = SESSION_NONE, slowFarM = SESSION_NONE, slowKmh = SESSION_NONE,
-      locked = {}, goUntil = 0, sent = SESSION_NONE, sentT = -1e9 }
+      locked = {}, goUntil = 0 }
   end, { 'reset' })
   local function phaseTo(p, message)
     Start.phase = p
@@ -5759,12 +5758,6 @@ do
       end
     end
     if Start.phase == 'go' and state.ui.clock >= Start.goUntil then Start.phase = nil end
-    local ev = (Start.phase == 'rules' or Start.phase == 'formation' or Start.phase == 'release') and 'hold:rolling'
-      or (Start.phase == 'go' and 'go' or 'off')
-    if ev ~= Start.sent or (ev ~= 'off' and state.ui.clock - Start.sentT >= 2) then
-      Start.sent, Start.sentT = ev, state.ui.clock
-      ac.broadcastSharedEvent(TRACK_EVENT, ev)
-    end
   end
   function Start.flag()
     local p = Start.phase
@@ -10356,78 +10349,6 @@ do
     local _, _, last, _, ct = Lap.of(i)
     return ct or 0, last or 0
   end
-  local function gantryState()
-    local F = Flags.formation
-    local race = sim.raceSessionType == ac.SessionType.Race
-    if state.redFlag then
-      if not race then return serverTimeMs() - math.max(TrackList.since, 0) < 180000 and 'red|0|5|y' or 'red|0|0|' end
-      if F and F.phase == 'red' then return 'red|0|5|y' end
-      return 'red|0|0|'
-    end
-    if not race then return 'auto' end
-    if Flags.abortUntil or (F and F.abortLine) or (Clock.abortBase and not (F and F.started)) then return 'green|0|5|y' end
-    local sr, n = Flags.srGantry()
-    if sr == 'grid' then return 'off|0|0|' end
-    if sr == 'prestart' then return 'blue|0|0|b' end
-    if sr == 'lights' then return 'red|' .. n .. '|0|' end
-    if sr == 'go' then return 'green|0|0|' end
-    if not (F and F.on()) then return 'auto' end
-    local ms = F.releaseInMs()
-    if ms then return 'off|' .. math.min(5, math.ceil(ms / 60000)) .. '|0|' end
-    local p = F.phase
-    if p == 'pre' or p == 'pregrid' or p == 'gridwait' then return 'off|0|0|' end
-    if F.relGreen then return 'green|0|0|' end
-    if F.approach then return 'red|5|0|' end
-    if p == 'lap' or p == 'end' then return 'off|0|0|' end
-    return 'auto'
-  end
-  local gantrySent, gantrySentT = nil, -1e9
-  function Flags.screenGantry(car)
-    if sim.raceSessionType ~= ac.SessionType.Race then return nil end
-    local F = Flags.formation
-    local k = (Flags.onGrid and Flags.sr.k) or (F and F.k) or CarRead.gridPlace(0) or CarRead.num(car.racePosition)
-    if not k or k < config.restart.screenLightsFrom then return nil end
-    local g = gantrySent or gantryState()
-    if g == 'auto' then return nil end
-    local band, red, yellow, blink = g:match('^(%a+)|(%d)|(%d)|(%a*)$')
-    if not band then return nil end
-    return { band = band, red = tonumber(red), yellow = tonumber(yellow), bandBlink = blink:find('b') ~= nil, yellowBlink = blink:find('y') ~= nil }
-  end
-  local RED_TRACK_EVENT = 'race-control.redflag'
-  local pitSent, pitSentT = nil, -1e9
-  local function lightsTell()
-    local up = state.redFlag ~= nil
-    local ev = up and 'on' or 'off'
-    if ev ~= Flags.redSent or (up and state.ui.clock - Flags.redSentT >= 2) then
-      Flags.redSent, Flags.redSentT = ev, state.ui.clock
-      ac.broadcastSharedEvent(RED_TRACK_EVENT, ev)
-    end
-    local lt = state.lights and state.lights:lower() or 'auto'
-    if lt ~= Flags.lightsSent or (state.lights and state.ui.clock - Flags.lightsSentT >= 2) then
-      Flags.lightsSent, Flags.lightsSentT = lt, state.ui.clock
-      ac.broadcastSharedEvent('race-control.lights', lt)
-    end
-    local pit = (isPitClosed() or (Flags.formation ~= nil and Flags.formation.pitHeld(true))) and 'red' or 'green'
-    local blue = config.pit.blueMeters or 0
-    local me = ac.getCar(0)
-    if pit == 'green' and blue > 0 and me and me.isInPitlane and not CarRead.parked(me) then
-      local exitSp, len = config.raceProcedure.pitExitSpline or 0, tonumber(sim.trackLengthM) or 0
-      for i = 1, (sim.carsCount or 1) - 1 do
-        local c = ac.getCar(i)
-        if c and c.isConnected and not c.isInPitlane and ((exitSp - CarRead.num(c.splinePosition)) % 1) * len <= blue then pit = 'blue' break end
-      end
-    end
-    if pit ~= pitSent or state.ui.clock - pitSentT >= 2 then
-      pitSent, pitSentT = pit, state.ui.clock
-      ac.broadcastSharedEvent('race-control.pit', pit)
-    end
-    local g = gantryState()
-    if g ~= gantrySent or state.ui.clock - gantrySentT >= 2 then
-      if g ~= gantrySent then ac.log('race-control: gantry ' .. g) end
-      gantrySent, gantrySentT = g, state.ui.clock
-      ac.broadcastSharedEvent('race-control.gantry', g)
-    end
-  end
   local function redPit(car)
     local up = state.redFlag ~= nil
     if Flags.redWasUp and not up and not car.isInPitlane and not Flags.onGrid
@@ -10447,7 +10368,7 @@ do
     end
     if not up then state.redCommitted = nil end
     Flags.redWasUp = up
-    lightsTell()
+    if Flags.lights then Flags.lights.tell() end
     if state.redRejoin then
       local F = Flags.formation
       local onTrack = false
@@ -10486,7 +10407,7 @@ do
       if Flags.standingUpdate then Flags.standingUpdate(car) end
       if Flags.delayedUpdate then Flags.delayedUpdate() end
       if Flags.formationUpdate then Flags.formationUpdate(car) end
-      lightsTell()
+      if Flags.lights then Flags.lights.tell() end
       if CarsTick.frame then Flags.current = pick(car) end
       return
     end
@@ -14629,6 +14550,120 @@ local function drawTextRight(text, font, size, xRight, y, color)
   local ex = Desktop.text.exact
   ui.dwriteDrawText(text, size, TMP.text:set(ex and (xRight - tw) or px(xRight - tw), ex and y or px(y)), color)
   ui.popDWriteFont()
+end
+do
+  local Lights = {}
+  local function procedure()
+    local F = Flags.formation
+    local race = sim.raceSessionType == ac.SessionType.Race
+    if state.redFlag then
+      if not race then return serverTimeMs() - math.max(TrackList.since, 0) < 180000 and 'red|0|5|y' or 'red|0|0|' end
+      if F and F.phase == 'red' then return 'red|0|5|y' end
+      return 'red|0|0|'
+    end
+    if not race then return nil end
+    if Flags.abortUntil or (F and F.abortLine) or (Clock.abortBase and not (F and F.started)) then return 'green|0|5|y' end
+    local sr, n = Flags.srGantry()
+    if sr == 'grid' then return 'off|0|0|' end
+    if sr == 'prestart' then return 'blue|0|0|b' end
+    if sr == 'lights' then return 'red|' .. n .. '|0|' end
+    if sr == 'go' then return 'green|0|0|' end
+    if Start.phase == 'rules' or Start.phase == 'formation' or Start.phase == 'release' then return 'red|5|0|' end
+    if Start.phase == 'go' then return 'green|0|0|' end
+    if not (F and F.on()) then return nil end
+    local ms = F.releaseInMs()
+    if ms then return 'off|' .. math.min(5, math.ceil(ms / 60000)) .. '|0|' end
+    local p = F.phase
+    if p == 'pre' or p == 'pregrid' or p == 'gridwait' then return 'off|0|0|' end
+    if F.relGreen then return 'green|0|0|' end
+    if F.approach then return 'red|5|0|' end
+    if p == 'lap' or p == 'end' then return 'off|0|0|' end
+    return nil
+  end
+  local function session() return Session.beforeStart() and 'auto' or 'green|0|0|' end
+  function Lights.pitClosed(start)
+    return isPitClosed() or (start == true and Flags.formation ~= nil and Flags.formation.pitHeld(true))
+  end
+  function Lights.pit()
+    if state.redFlag ~= nil then return 'red' end
+    local pit = Lights.pitClosed(true) and 'red' or 'green'
+    local blue = config.pit.blueMeters or 0
+    local me = ac.getCar(0)
+    if pit == 'green' and blue > 0 and me and me.isInPitlane and not CarRead.parked(me) then
+      local exitSp, len = config.raceProcedure.pitExitSpline or 0, tonumber(sim.trackLengthM) or 0
+      for i = 1, (sim.carsCount or 1) - 1 do
+        local c = ac.getCar(i)
+        if c and c.isConnected and not c.isInPitlane and ((exitSp - CarRead.num(c.splinePosition)) % 1) * len <= blue then pit = 'blue' break end
+      end
+    end
+    return pit
+  end
+  local pitSent, pitSentT = nil, -1e9
+  local gantrySent, gantrySentT = nil, -1e9
+  local startSent, startSentT = nil, -1e9
+  local procNow = nil
+  function Lights.tell()
+    local up = state.redFlag ~= nil
+    local ev = up and 'on' or 'off'
+    if ev ~= Flags.redSent or (up and state.ui.clock - Flags.redSentT >= 2) then
+      Flags.redSent, Flags.redSentT = ev, state.ui.clock
+      ac.broadcastSharedEvent('race-control.redflag', ev)
+    end
+    local lt = state.lights and state.lights:lower() or 'auto'
+    if lt ~= Flags.lightsSent or (state.lights and state.ui.clock - Flags.lightsSentT >= 2) then
+      Flags.lightsSent, Flags.lightsSentT = lt, state.ui.clock
+      ac.broadcastSharedEvent('race-control.lights', lt)
+    end
+    local pit = Lights.pit()
+    if pit ~= pitSent or state.ui.clock - pitSentT >= 2 then
+      pitSent, pitSentT = pit, state.ui.clock
+      ac.broadcastSharedEvent('race-control.pit', pit)
+    end
+    procNow = procedure() or false
+    local g = procNow or session()
+    if g ~= gantrySent or state.ui.clock - gantrySentT >= 2 then
+      if g ~= gantrySent then ac.log('race-control: gantry ' .. g) end
+      gantrySent, gantrySentT = g, state.ui.clock
+      ac.broadcastSharedEvent('race-control.gantry', g)
+    end
+    local st = (Start.phase == 'rules' or Start.phase == 'formation' or Start.phase == 'release') and 'hold:rolling' or (Start.phase == 'go' and 'go' or 'off')
+    if st ~= startSent or (st ~= 'off' and state.ui.clock - startSentT >= 2) then
+      startSent, startSentT = st, state.ui.clock
+      ac.broadcastSharedEvent('race-control.start', st)
+    end
+  end
+  function Lights.screen(car)
+    if sim.raceSessionType ~= ac.SessionType.Race then return nil end
+    local F = Flags.formation
+    local k = (Flags.onGrid and Flags.sr.k) or (F and F.k) or CarRead.gridPlace(0) or CarRead.num(car.racePosition)
+    if not k or k < config.restart.screenLightsFrom then return nil end
+    local g = procNow == nil and procedure() or procNow
+    if not g then return nil end
+    local band, red, yellow, blink = g:match('^(%a+)|(%d)|(%d)|(%a*)$')
+    if not band then return nil end
+    return { band = band, red = tonumber(red), yellow = tonumber(yellow), bandBlink = blink:find('b') ~= nil, yellowBlink = blink:find('y') ~= nil }
+  end
+  function Lights.draw(gs, cx, bottom, s)
+    local r = 12 * s
+    local g = 6 * s
+    local colW = 2 * r + g
+    local gw, gh = 5 * colW + g, 6 * r + 4 * g
+    local top = math.max(bottom - gh, 0)
+    local blinkOn = math.floor(state.ui.clock / 0.5) % 2 == 0
+    local RED, YELLOW = rgbm(1, 0.1, 0.08, 1), rgbm(1, 0.75, 0.05, 1)
+    local BAND = { red = RED, green = rgbm(0.1, 0.9, 0.2, 1), blue = rgbm(0.15, 0.4, 1, 1) }
+    ui.drawRectFilled(vec2(cx - gw / 2, top), vec2(cx + gw / 2, top + gh), rgbm(0.04, 0.04, 0.05, 0.92), 6 * s)
+    for i = 1, 5 do
+      local lx = cx - gw / 2 + g + r + (i - 1) * colW
+      local yellow = i <= gs.yellow
+      for j = 0, 1 do
+        drawLedLight(vec2(lx, top + g + r + j * (2 * r + g)), r, yellow and YELLOW or RED, (i <= gs.red) or (yellow and (not gs.yellowBlink or blinkOn)), s)
+      end
+      local bc = BAND[gs.band]
+      drawLedLight(vec2(lx, top + g + r + 2 * (2 * r + g)), r, bc or RED, bc ~= nil and (not gs.bandBlink or blinkOn), s)
+    end
+  end
+  Flags.lights = Lights
 end
 CarRadar = { on = false, want = false, close = false, PLACE = { 875, 364, 170 } }
 do
@@ -25994,29 +26029,8 @@ function script.drawUI(exclusive)
     ySd = p2.y + gap
   end
   if stackOn and flag then ySd = drawFlag(ySd) end
-  local gs = Flags.screenGantry(ac.getCar(0))
-  if gs then
-    local r = 12 * s
-    local g = 6 * s
-    local colW = 2 * r + g
-    local gw, gh = 5 * colW + g, 6 * r + 4 * g
-    local cx = x + boxW / 2
-    local top = math.max(yMsg - (Drag.panelExtra or 0) - 6 * s - gh, 0)
-    local blinkOn = math.floor(state.ui.clock / 0.5) % 2 == 0
-    local RED, YELLOW = rgbm(1, 0.1, 0.08, 1), rgbm(1, 0.75, 0.05, 1)
-    local BAND = { red = RED, green = rgbm(0.1, 0.9, 0.2, 1), blue = rgbm(0.15, 0.4, 1, 1) }
-    ui.drawRectFilled(vec2(cx - gw / 2, top), vec2(cx + gw / 2, top + gh), rgbm(0.04, 0.04, 0.05, 0.92), 6 * s)
-    for i = 1, 5 do
-      local lx = cx - gw / 2 + g + r + (i - 1) * colW
-      local yellow = i <= gs.yellow
-      for j = 0, 1 do
-        drawLedLight(vec2(lx, top + g + r + j * (2 * r + g)), r, yellow and YELLOW or RED, (i <= gs.red) or (yellow and (not gs.yellowBlink or blinkOn)), s)
-      end
-      local bc = BAND[gs.band]
-      drawLedLight(vec2(lx, top + g + r + 2 * (2 * r + g)), r, bc or RED, bc ~= nil and (not gs.bandBlink or blinkOn), s)
-    end
-  end
-  local cc
+  local gs = Flags.lights.screen(ac.getCar(0))
+  if gs then Flags.lights.draw(gs, x + boxW / 2, yMsg - (Drag.panelExtra or 0) - 6 * s, s) end
   for _, check in pairs(state.cutChecks) do if check.ref then cc = check end end
   local sdHidden = ac.getCar(0).isInPit
   local anySd = false
@@ -26659,10 +26673,10 @@ function script.update(dt)
   end
   local pitRule = config.pit.rules[sim.raceSessionType]
   if pitRule then
-    local closed = isPitClosed()
     if config.mode == 'CSP' then
-      checkPitExit(0, closed or Flags.formation.pitHeld(true), pitRule)
+      checkPitExit(0, Flags.lights.pitClosed(true), pitRule)
     elseif config.isRaceControl and CarsTick.frame then
+      local closed = Flags.lights.pitClosed()
       for _, r in ipairs(CarsTick.rows) do
         checkPitExit(r.i, closed, pitRule)
       end
