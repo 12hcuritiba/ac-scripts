@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V424 - 2026.12.16'
+local RC_VERSION = 'V425 - 2026.12.17'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4261,6 +4261,12 @@ do
   function Clock.zeroed(s)
     local z = Clock.zeroMs(s)
     return z ~= nil and serverTimeMs() >= z
+  end
+  function Clock.ended(s)
+    s = s or ac.getSession(Session.index)
+    if not s then return false end
+    local cap = Clock.ms('stop', s)
+    return cap ~= nil and cap > 0 and Clock.ms(nil, s) >= cap
   end
   function Clock.realMs()
     local s = ac.getSession(Session.index)
@@ -9956,13 +9962,14 @@ do
     local clock = state.ui.clock
     local red, yellow, info, normal
     Flags.localYellow = false
+    local redTitle = state.redFlag and Broadcast.delayedNow() and Lang.letters.upper(TEXTS.bc.delayed) or TEXTS.flagRed
     if state.redFlag and CarRead.isStaff(0) then
-      red = { 1, 'red', TEXTS.flagRed, state.redFlag.reason or TEXTS.flagRedNeutral }
+      red = { 1, 'red', redTitle, state.redFlag.reason or TEXTS.flagRedNeutral }
     elseif state.redFlag then
       local kmh = CarRead.num(car.speedKmh)
       local over = not car.isInPitlane and cfg.redSpeedKmh > 0 and kmh > cfg.redSpeedKmh
       local atPlace = CarRead.parked(car) and restartText()
-      red = { 1, 'red', TEXTS.flagRed, atPlace and TEXTS.flagRedLocked or TEXTS.flagRedLine, over and string.format(TEXTS.flagRedSpeed, cfg.redSpeedKmh, kmh)
+      red = { 1, 'red', redTitle, atPlace and TEXTS.flagRedLocked or TEXTS.flagRedLine, over and string.format(TEXTS.flagRedSpeed, cfg.redSpeedKmh, kmh)
         or atPlace or (CarRead.parked(car) and TEXTS.flagRedLocked)
         or ((state.ui.clock - (Flags.redSince or clock)) < cfg.redGraceSeconds and string.format(TEXTS.flagRedGrace,
           math.ceil(cfg.redGraceSeconds - (state.ui.clock - (Flags.redSince or clock)))))
@@ -10480,23 +10487,33 @@ do
     if lightsAt - d <= config.restart.prestartSeconds * 1000 then return 'prestart' end
     return 'grid'
   end
-  local function place(k, move)
+  local function place(k, move, wait)
     k = k or Flags.restartPlace()
     if not k then return end
     local pos = GridPlace.node(k)
     if not pos then
-      ac.log('race-control: standing restart: ' .. string.format(TEXTS.srNoNode, k - 1))
-      rcLog(TEXTS.rc.standingRestart, string.format(TEXTS.srNoNode, k - 1))
+      if not wait then
+        ac.log('race-control: standing restart: ' .. string.format(TEXTS.srNoNode, k - 1))
+        rcLog(TEXTS.rc.standingRestart, string.format(TEXTS.srNoNode, k - 1))
+      end
       return
     end
     if move then physics.setCarPosition(0, pos, nil) end
+    if wait then
+      ac.log(string.format('race-control: wait of the race: on the place of our grid P%d (AC_START_%d)', k, k - 1))
+      return true
+    end
     Flags.sr.gridPos, Flags.sr.k = { x = pos.x, y = pos.y, z = pos.z }, k
     Flags.onGrid = true
     ac.log(string.format('race-control: standing restart: grid place P%d (AC_START_%d)', k, k - 1))
     rcLog(TEXTS.rc.standingRestart, string.format('grid place P%d', k))
+    return true
   end
   function Flags.placeOnGrid(k) place(k, false) end
-  function Flags.teleportOnGrid(k) place(k, true) end
+  function Flags.teleportOnGrid(k, wait)
+    if not k or CarRead.isStaff(0) or Rules.dsqOn() or Flags.mySwapMs or state.hold then return false end
+    return place(k, true, wait)
+  end
   local function forward(pos, from, look)
     local lx, lz = look.x or 0, look.z or 0
     local n = math.sqrt(lx * lx + lz * lz)
@@ -10565,8 +10582,12 @@ do
         rcLog(TEXTS.rc.standingRestart, 'driver swap: leaves the pit lane at the green')
       elseif held then
         rcLog(TEXTS.rc.standingRestart, 'held at the pits: leaves at the end of the hold')
-      elseif not Rules.dsqOn() and not (r.re and not r.k) and ((car.isInPitlane and not r.start) or Flags.onGrid) then
-        place(r.k, not r.start)
+      elseif not (r.re and not r.k) and ((car.isInPitlane and not r.start) or Flags.onGrid) then
+        if r.start then
+          if not Rules.dsqOn() then Flags.placeOnGrid(r.k) end
+        else
+          Flags.teleportOnGrid(r.k or Flags.restartPlace())
+        end
       end
     end
     if staff then
@@ -11234,22 +11255,18 @@ do
       return
     end
     if not k then return end
-    if car.isInPitlane then
+    if car.isInPitlane and (sim.isInMainMenu or toGrid() == 'TRACK') then
       Formation.placed = false
       return
     end
     if not Formation.placed and not sim.isInMainMenu then
-      Formation.placed = true
       if toGrid() == 'TRACK' then
+        Formation.placed = true
         RcCommand.toPits()
         ac.log('race-control: wait of the race: start by the track, the car back to the pits, place of our grid P' .. k)
         return
       end
-      local pos = slotPos(k)
-      if pos then
-        physics.setCarPosition(0, pos, nil)
-        ac.log(string.format('race-control: wait of the race: on the place of our grid P%d (AC_START_%d)', k, k - 1))
-      end
+      Formation.placed = Flags.teleportOnGrid(k, true) ~= false
     end
   end
   local function alignCar(car, title)
@@ -11488,8 +11505,7 @@ do
   function Formation.gridTeleport()
     if not (Formation.phase == 'regrid' or (Formation.phase == 'end' and Formation.restartFrom)) or Formation.t0 or state.restart then return false end
     if Formation.phase == 'regrid' then Formation.phase, Formation.endT = 'end', state.ui.clock end
-    if not CarRead.isStaff(0) and Formation.k and not Formation.aligned and not Rules.dsqOn() and not Flags.mySwapMs and not state.hold then
-      Flags.teleportOnGrid(Formation.k)
+    if not Formation.aligned and Flags.teleportOnGrid(Formation.k) ~= false then
       Formation.aligned = true
       rcLog(TEXTS.rc.standingRestart, string.format('teleported to grid place P%d', Formation.k))
     end
@@ -11639,7 +11655,7 @@ do
     local start = Formation.phase == 'lap'
     if Formation.gridT and serverTimeMs() >= Formation.gridT then
       Formation.gridT = nil
-      if not staff and Formation.k and not Rules.dsqOn() and not Flags.mySwapMs and not state.hold then Flags.teleportOnGrid(Formation.k) end
+      Flags.teleportOnGrid(Formation.k)
       Formation.prog, Formation.lastSp = 0, nil
     end
     if (start or Formation.phase == 'relap' or Formation.phase == 'regrid') and not (Formation.phase == 'regrid' and Formation.armed) and not Formation.gridT then
@@ -14589,8 +14605,16 @@ do
     if sim.raceSessionType ~= ac.SessionType.Race then return state.ui.clock < openUntil and 'green|0|0|' or 'off|0|0|' end
     return Session.beforeStart() and 'auto' or 'off|0|0|'
   end
-  function Lights.pitClosed(start)
-    return isPitClosed() or (start == true and Flags.formation ~= nil and Flags.formation.pitHeld(true))
+  local function over(exit)
+    local s = ac.getSession(Session.index)
+    if not s then return false end
+    local race = s.type == ac.SessionType.Race
+    if race and (Flags.ending == 'raceOver' or Flags.ending == 'finished') then return true end
+    if not (Session.timed(s) and Clock.ended(s)) then return false end
+    return not (exit and race)
+  end
+  function Lights.pitClosed(start, exit)
+    return isPitClosed() or over(exit) or (start == true and Flags.formation ~= nil and Flags.formation.pitHeld(true))
   end
   function Lights.pit()
     if state.redFlag ~= nil then return 'red' end
@@ -26691,9 +26715,9 @@ function script.update(dt)
   local pitRule = config.pit.rules[sim.raceSessionType]
   if pitRule then
     if config.mode == 'CSP' then
-      checkPitExit(0, Flags.lights.pitClosed(true), pitRule)
+      checkPitExit(0, Flags.lights.pitClosed(true, true), pitRule)
     elseif config.isRaceControl and CarsTick.frame then
-      local closed = Flags.lights.pitClosed()
+      local closed = Flags.lights.pitClosed(nil, true)
       for _, r in ipairs(CarsTick.rows) do
         checkPitExit(r.i, closed, pitRule)
       end
