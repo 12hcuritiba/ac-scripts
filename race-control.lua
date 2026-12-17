@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V426 - 2026.12.17'
+local RC_VERSION = 'V427 - 2026.12.17'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -10019,9 +10019,11 @@ do
       Flags.localYellow = true
       Flags.yellowOwn = cause == 0
     end
-    if not yellow and Flags.incidentOf(0) == 'spin' then
-      yellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine, string.format(TEXTS.flagCausedBy, carTag(0)) }
-      Flags.localYellow = true
+    local ownYellow
+    if not yellow and select(2, Flags.incidentOf(0)) == 'yellow' then
+      ownYellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine, string.format(TEXTS.flagCausedBy, carTag(0)) }
+      yellow = ownYellow
+      Flags.localYellow, Flags.yellowOwn = true, true
     end
     for i, t in pairs(Flags.giveBack) do
       if yellow and Flags.localYellow then
@@ -10065,7 +10067,7 @@ do
     if osl and not st then st = { 2, 'start', TEXTS.osTitle, osl, '' } end
     if st and st[1] == 2 and not yellow then yellow = st end
     if st and st[1] == 5 then normal = st end
-    if not red and not yellow and Flags.parkedFlag then yellow = Flags.parkedFlag() end
+    if not red and (not yellow or (yellow == ownYellow and not (st and st[1] == 2))) and Flags.parkedFlag then yellow = Flags.parkedFlag() or yellow end
     local f = red or yellow or info or normal
     if not f then return nil end
     return { group = f[1], kind = f[2], title = f[3], line1 = f[4], line2 = f[5], alert = f[6], lights = f[7], pulse = f[8] }
