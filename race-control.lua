@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V425 - 2026.12.17'
+local RC_VERSION = 'V426 - 2026.12.17'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -9810,8 +9810,8 @@ do
     local name, flag = Flags.incidentOf(i)
     return flag == 'yellow' or name == 'disqualified'
   end
-  function Flags.passAllowed(i, kmh, gapM, slowKmh, slowFarM, farM, leadKmh, stopKmh)
-    if Flags.offField(i) then return true end
+  function Flags.passAllowed(i, kmh, gapM, slowKmh, slowFarM, farM, leadKmh, stopKmh, cause)
+    if Flags.offField(i) or i == cause then return true end
     if not slowKmh then return false end
     if stopKmh and kmh <= stopKmh then return true end
     if leadKmh then return kmh < leadKmh end
@@ -10012,11 +10012,16 @@ do
     local g, cause = sim.raceFlagType, sim.raceFlagCause
     if cause and cause >= 0 and CarRead.isStaff(cause) then g = nil end
     Flags.yellowOwn = false
+    Flags.yellowCause = g == ac.FlagType.Caution and cause and cause > 0 and cause or nil
     if g == ac.FlagType.Caution and not yellow then
       yellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine,
         cause and cause >= 0 and string.format(TEXTS.flagCausedBy, carTag(cause)) or '' }
       Flags.localYellow = true
       Flags.yellowOwn = cause == 0
+    end
+    if not yellow and Flags.incidentOf(0) == 'spin' then
+      yellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine, string.format(TEXTS.flagCausedBy, carTag(0)) }
+      Flags.localYellow = true
     end
     for i, t in pairs(Flags.giveBack) do
       if yellow and Flags.localYellow then
@@ -10067,8 +10072,8 @@ do
   end
   local RED_PASS_SPLINE = 0.02
   local RED_MOVING_KMH = 10
-  local function passAllowed(r)
-    return Flags.passAllowed(r.i, CarRead.num(r.c.speedKmh), CarsTick.aheadM(r), config.flags.passSlowKmh, config.flags.passFarM, nil, nil, RED_MOVING_KMH)
+  local function passAllowed(r, cause)
+    return Flags.passAllowed(r.i, CarRead.num(r.c.speedKmh), CarsTick.aheadM(r), config.flags.passSlowKmh, config.flags.passFarM, nil, nil, RED_MOVING_KMH, cause)
   end
   local function exitQueue(car)
     if not (state.postRed or (Flags.formation and Flags.formation.boxLeave)) or not car.isInPitlane or sim.raceSessionType ~= ac.SessionType.Race
@@ -10127,8 +10132,8 @@ do
         local d = sideOf(car, c)
         local side = d > 0 and 1 or -1
         if yellowSide[i] == -1 and side == 1 and math.abs(d) < RED_PASS_SPLINE and not Flags.giveBack[i] then
-          if passAllowed(r) then
-            ac.log(string.format('race-control: car %d passed under the yellow flag: allowed (stopped, or slow and far)', i))
+          if passAllowed(r, Flags.yellowCause) then
+            ac.log(string.format('race-control: car %d passed under the yellow flag: allowed (out of the field, stopped, slow and far, or the cause of the yellow)', i))
           else
             Flags.giveBack[i] = clock
             ac.log(string.format('race-control: overtake under the yellow flag (car %d): give the place back', i))
@@ -10443,7 +10448,7 @@ do
       timeSeen = false, hudT = 0, redSent = SESSION_NONE, redSentT = -1e9, redLocked = false, redWasUp = false, redSince = SESSION_NONE,
       redReceived = false, redPrevLane = SESSION_NONE, redSwaps = {}, mySwapMs = SESSION_NONE, restartUntil = SESSION_NONE, swapSentT = -1e9, turnAt = {}, pxAhead = SESSION_NONE, backNow = false,
       lightsSent = SESSION_NONE, lightsSentT = -1e9, redOver = false, redOverSince = SESSION_NONE, localYellow = false, giveBack = {},
-      yellowOwn = SESSION_NONE, current = SESSION_NONE, exitLine = SESSION_NONE, exitWait = SESSION_NONE, parkedLine = SESSION_NONE,
+      yellowOwn = SESSION_NONE, yellowCause = SESSION_NONE, current = SESSION_NONE, exitLine = SESSION_NONE, exitWait = SESSION_NONE, parkedLine = SESSION_NONE,
       sr = {}, onGrid = false, srGoUntil = 0, abortUntil = SESSION_NONE, dtTaking = false }
   end, { 'formation' })
 end
@@ -26072,6 +26077,7 @@ function script.drawUI(exclusive)
   if stackOn and flag then ySd = drawFlag(ySd) end
   local gs = Flags.lights.screen(ac.getCar(0))
   if gs then Flags.lights.draw(gs, x + boxW / 2, yMsg - (Drag.panelExtra or 0) - 6 * s, s) end
+  local cc
   for _, check in pairs(state.cutChecks) do if check.ref then cc = check end end
   local sdHidden = ac.getCar(0).isInPit
   local anySd = false
