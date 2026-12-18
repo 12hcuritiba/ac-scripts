@@ -411,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V430 - 2026.12.18'
+local RC_VERSION = 'V431 - 2026.12.18'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -14758,7 +14758,9 @@ do
   end
   local function session()
     if sim.raceSessionType ~= ac.SessionType.Race then return state.ui.clock < openUntil and 'green|0|0|' or 'off|0|0|' end
-    return Session.beforeStart() and 'auto' or 'off|0|0|'
+    if not Session.beforeStart() then return 'off|0|0|' end
+    local F = Flags.formation
+    return (F and F.on()) and 'off|0|0|' or 'auto'
   end
   local function over(exit)
     local s = ac.getSession(Session.index)
@@ -14789,39 +14791,47 @@ do
   local gantrySent, gantrySentT = nil, -1e9
   local startSent, startSentT = nil, -1e9
   local procNow = nil
-  function Lights.tell()
-    local up = state.redFlag ~= nil
-    local ev = up and 'on' or 'off'
-    if ev ~= Flags.redSent or (up and state.ui.clock - Flags.redSentT >= 2) then
-      Flags.redSent, Flags.redSentT = ev, state.ui.clock
-      ac.broadcastSharedEvent('race-control.redflag', ev)
+  function Lights.tell(early)
+    local g
+    if early then
+      local F = Flags.formation
+      if Session.pending or Session.closeAt or sim.raceSessionType ~= ac.SessionType.Race or not (F and F.on()) or not Session.beforeStart() then return end
+      g = procedure() or session()
+    else
+      local up = state.redFlag ~= nil
+      local ev = up and 'on' or 'off'
+      if ev ~= Flags.redSent or (up and state.ui.clock - Flags.redSentT >= 2) then
+        Flags.redSent, Flags.redSentT = ev, state.ui.clock
+        ac.broadcastSharedEvent('race-control.redflag', ev)
+      end
+      local lt = state.lights and state.lights:lower() or 'auto'
+      if lt ~= Flags.lightsSent or (state.lights and state.ui.clock - Flags.lightsSentT >= 2) then
+        Flags.lightsSent, Flags.lightsSentT = lt, state.ui.clock
+        ac.broadcastSharedEvent('race-control.lights', lt)
+      end
+      local pit = Lights.pit()
+      if pit ~= pitSent or state.ui.clock - pitSentT >= 2 then
+        pitSent, pitSentT = pit, state.ui.clock
+        ac.broadcastSharedEvent('race-control.pit', pit)
+      end
+      local shut = up or Lap.trackClosed()
+      if shut then openUntil = -1 elseif wasShut then openUntil = state.ui.clock + config.flags.greenSeconds end
+      wasShut = shut
+      if up or Session.beforeStart() then crossing, greenEnd = false, -1 end
+      local sr, kmr = Flags.srGoUntil or 0, Start.goUntil or 0
+      if (srSeen and sr > srSeen) or (kmrSeen and kmr > kmrSeen) then crossing, greenEnd = true, -1 end
+      srSeen, kmrSeen = sr, kmr
+      local F = Flags.formation
+      if crossing and F.fieldCrossed(F.on() and F.locked or Start.locked) then crossing, greenEnd = false, state.ui.clock + config.flags.greenSeconds end
+      procNow = procedure() or false
+      g = procNow or session()
     end
-    local lt = state.lights and state.lights:lower() or 'auto'
-    if lt ~= Flags.lightsSent or (state.lights and state.ui.clock - Flags.lightsSentT >= 2) then
-      Flags.lightsSent, Flags.lightsSentT = lt, state.ui.clock
-      ac.broadcastSharedEvent('race-control.lights', lt)
-    end
-    local pit = Lights.pit()
-    if pit ~= pitSent or state.ui.clock - pitSentT >= 2 then
-      pitSent, pitSentT = pit, state.ui.clock
-      ac.broadcastSharedEvent('race-control.pit', pit)
-    end
-    local shut = up or Lap.trackClosed()
-    if shut then openUntil = -1 elseif wasShut then openUntil = state.ui.clock + config.flags.greenSeconds end
-    wasShut = shut
-    if up or Session.beforeStart() then crossing, greenEnd = false, -1 end
-    local sr, kmr = Flags.srGoUntil or 0, Start.goUntil or 0
-    if (srSeen and sr > srSeen) or (kmrSeen and kmr > kmrSeen) then crossing, greenEnd = true, -1 end
-    srSeen, kmrSeen = sr, kmr
-    local F = Flags.formation
-    if crossing and F.fieldCrossed(F.on() and F.locked or Start.locked) then crossing, greenEnd = false, state.ui.clock + config.flags.greenSeconds end
-    procNow = procedure() or false
-    local g = procNow or session()
     if g ~= gantrySent or state.ui.clock - gantrySentT >= 2 then
       if g ~= gantrySent then ac.log('race-control: gantry ' .. g) end
       gantrySent, gantrySentT = g, state.ui.clock
       ac.broadcastSharedEvent('race-control.gantry', g)
     end
+    if early then return end
     local st = (Start.phase == 'rules' or Start.phase == 'formation' or Start.phase == 'release') and 'hold:rolling' or (Start.phase == 'go' and 'go' or 'off')
     if st ~= startSent or (st ~= 'off' and state.ui.clock - startSentT >= 2) then
       startSent, startSentT = st, state.ui.clock
@@ -26781,6 +26791,7 @@ function script.update(dt)
     RecordSync.base.update()
     OnlineQueue.web.update()
     Desktop.update(car)
+    if Flags.lights then Flags.lights.tell(true) end
     return
   end
   local g = Session.g or { t = car.currentPenaltyType, p = car.currentPenaltyParameter }
