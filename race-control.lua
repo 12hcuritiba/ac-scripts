@@ -409,7 +409,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V427 - 2026.12.17'
+local RC_VERSION = 'V428 - 2026.12.17'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4203,7 +4203,7 @@ local function parseGoDuration(text)
 end
 local Clock = {}
 sessionPart('clock', Clock, function() return { greenMs = SESSION_NONE, endMs = SESSION_NONE, text = '', lightsMs = SESSION_NONE, validMs = SESSION_NONE, validAt = SESSION_NONE,
-  stopMs = SESSION_NONE, stopAt = SESSION_NONE, abortBase = SESSION_NONE } end)
+  stopMs = SESSION_NONE, stopAt = SESSION_NONE, abortBase = SESSION_NONE, relMs = SESSION_NONE } end)
 do
   local B = RecordSync.base
   function Clock.ms(kind, s)
@@ -4231,7 +4231,7 @@ do
   AppLink.clockMs = function() return Clock.ms() end
   function Clock.difS()
     if not Clock.greenMs then return 0 end
-    return math.floor((config.pit.closedSeconds[ac.SessionType.Race] or 0) + config.preGridMs() / 1000) - math.floor(Clock.greenMs / 1000)
+    return math.floor((config.pit.closedSeconds[ac.SessionType.Race] or 0) + config.preGridMs() / 1000) - (math.floor(Clock.greenMs / 1000) - math.floor((Clock.relMs or 0) / 1000))
   end
   function Clock.cutMin()
     local d = Clock.difS()
@@ -4317,10 +4317,11 @@ do
     text = tostring(text or '')
     if text == Clock.text then return end
     Clock.text = text
-    local g, e, v, st, ab = text:match('^([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?(.*)$')
+    local g, e, v, st, ab, rl = text:match('^([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?(.*)$')
     local ms, endMs, validMs = tonumber(g), tonumber(e), tonumber(v)
     Clock.stopMs = tonumber(st)
     Clock.abortBase = tonumber(ab)
+    Clock.relMs = tonumber(rl)
     if ms ~= Clock.greenMs then
       Clock.greenMs = ms
       ac.log('race-control: start of the race from the base: ' .. (ms and string.format('%.1f s of the session', ms / 1000) or 'not given'))
@@ -4338,12 +4339,15 @@ do
     Clock.late()
     local ss = ac.getSession(Session.index)
     local ab = Clock.abortOf and Clock.abortOf()
+    local rl = (ss and ss.type == ac.SessionType.Race and sim.raceSessionType == ac.SessionType.Race and ss.durationMinutes > 0 and state.timeEarly ~= nil and Clock.ms('raw', ss) > 0)
+      and math.floor(serverTimeMs() - Clock.ms('raw', ss)) or nil
     return string.format(',"now":%d', math.floor(CarRead.num(sim.currentSessionTime))) .. ((Clock.lightsMs and not Clock.greenMs) and string.format(',"go":%d', Clock.lightsMs) or '')
       .. ((Clock.validAt and not Clock.validMs) and string.format(',"vs":%d', Clock.validAt) or '')
       .. ((Clock.stopAt and Clock.stopAt ~= Clock.stopMs) and string.format(',"rs":%d', Clock.stopAt) or '')
       .. (ss and string.format(',"dur":%d,"xl":%d', math.floor(math.max(ss.durationMinutes or 0, 0) * 60000), (Clock.extraLapOn and Clock.extraLapOn(ss)) and 1 or 0) or '')
       .. (ab and string.format(',"ab":%d', ab) or '')
       .. ((ab and Clock.abortEnd == ab) and string.format(',"ae":%d', ab) or '')
+      .. ((rl and rl > 0 and not Clock.relMs) and string.format(',"rl":%d', rl) or '')
   end
   B.clockAsk = function() return Clock.text end
   B.clockTime = function(read, start)
