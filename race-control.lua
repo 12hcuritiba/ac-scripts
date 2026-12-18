@@ -280,6 +280,8 @@ KEY_RULES = {
     ['alignSeconds'] = { k = 'n', min = 0 },
     ['approachM'] = { k = 'n', min = 0 },
     ['limitSpline'] = { k = 'n', min = 0, max = 1 },
+    ['alignShowM'] = { k = 'n', min = 0 },
+    ['alignFadeM'] = { k = 'n', min = 0 },
     ['maxKmh'] = { k = 'n', min = 0 },
     ['overSeconds'] = { k = 'n', min = 0 },
     ['speedLaps'] = { k = 'n', min = 1 },
@@ -409,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V428 - 2026.12.17'
+local RC_VERSION = 'V429 - 2026.12.18'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -929,6 +931,7 @@ local TEXTS = {
   fmToGrid = 'Grid P%d - stop on your place', fmAligned = 'Grid P%d - on your place, controls locked',
   fmCountdown = 'Start in %s', fmCountdownLine = 'Formation lap opens at the release of the game',
   pgIn = 'Pre-grid in %s', pgLine = 'Pre-grid - align in %s - P%d', pgLost = 'Alignment lost - in the pits until the field passes after the start',
+  gridAimM = '%.1f m', gridStop = 'STOP', gridBack = 'go back',
   fmGo = 'Follow the car ahead - formation lap',
   fmPitStart = 'Start from the pit lane, after the field', fmRegained = '%s back in control - place P%d -> P%d',
   fmLimitPit = 'limit line crossed with the place not recovered - start from the pit lane', fmPlace = 'P%d - stay behind %s',
@@ -9684,8 +9687,12 @@ local function updateSlowdowns(dt, inPit, lapCount)
 end
 local GridPlace = {}
 do
-  local RED = rgbm(1, 0.1, 0.1, 1)
-  local CORNER = 0.25
+  local AIM = { togo = 0, across = 0, x = 0, y = 0, z = 0, fx = 0, fz = 0, hl = 0, hw = 0, slack = 0, capture = false, lines = false, alpha = 0 }
+  local function offset(p, pos, fx, fz)
+    local dx, dz = p.x - pos.x, p.z - pos.z
+    return dx * fx + dz * fz, dz * fx - dx * fz
+  end
+  local function captured(along, across, m) return math.abs(along) <= m and math.abs(across) <= m end
   function GridPlace.node(k)
     local node = k and ac.findNodes('AC_START_' .. (k - 1))
     local m = node and node:size() > 0 and node:getWorldTransformationRaw()
@@ -9701,9 +9708,8 @@ do
     local fx, fz = ahead(look)
     if not pos or not fx or not c or not c.position then return false end
     local r = config.raceProcedure
-    local dx, dz = c.position.x - pos.x, c.position.z - pos.z
-    return math.abs(dx * fx + dz * fz) <= r.alignMeters and math.abs(dz * fx - dx * fz) <= r.alignMeters
-      and CarRead.num(c.speedKmh) <= r.alignKmh
+    local along, across = offset(c.position, pos, fx, fz)
+    return captured(along, across, r.alignMeters) and CarRead.num(c.speedKmh) <= r.alignKmh
   end
   function GridPlace.any(c)
     if not c or CarRead.num(c.speedKmh) > config.raceProcedure.alignKmh then return false end
@@ -9714,29 +9720,29 @@ do
     end
     return false
   end
-  function GridPlace.draw(f)
+  function GridPlace.aim(f)
     if not (f and f.on() and ((config.raceProcedure.procedure == 'STANDING' and f.phase == 'end') or f.phase == 'pregrid') and not f.aligned and not f.pitStart
       and f.k and not state.restart) then return end
     local car = ac.getCar(0)
-    if not car or car.isInPitlane then return end
+    if not car or car.isInPitlane or not car.position or not car.look then return end
     local pos, look = GridPlace.node(f.k)
     local fx, fz = ahead(look)
     local size = car.aabbSize
     if not pos or not fx or not size then return end
-    local slack = config.raceProcedure.alignMeters
+    local r = config.raceProcedure
+    local along, across = offset(car.position, pos, fx, fz)
+    if along * along + across * across > r.alignShowM * r.alignShowM then return end
+    local slack = r.alignMeters
     local hl, hw = size.z / 2 + slack, size.x / 2 + slack
-    local function at(a, b) return vec3(pos.x + fx * a - fz * b, pos.y, pos.z + fz * a + fx * b) end
-    local function seg(p, q)
-      local a, b = ui.projectPoint(p), ui.projectPoint(q)
-      if a.x ~= a.x or b.x ~= b.x or math.abs(a.x) == math.huge or math.abs(b.x) == math.huge then return end
-      ui.drawLine(a, b, RED, 3)
-    end
-    for _, c in ipairs({ { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }) do
-      local sa, sb = c[1], c[2]
-      local corner = at(sa * hl, sb * hw)
-      seg(corner, at(sa * hl * (1 - 2 * CORNER), sb * hw))
-      seg(corner, at(sa * hl, sb * hw * (1 - 2 * CORNER)))
-    end
+    local half = size.z / 2
+    local la, lc = (car.look.x * fx + car.look.z * fz) * half, (car.look.z * fx - car.look.x * fz) * half
+    local out = math.min(math.max(math.abs(along + la) - hl, math.abs(across + lc) - hw, 0), math.max(math.abs(along - la) - hl, math.abs(across - lc) - hw, 0))
+    local fade = r.alignFadeM
+    AIM.togo, AIM.across, AIM.x, AIM.y, AIM.z, AIM.fx, AIM.fz = -along, across, pos.x, pos.y, pos.z, fx, fz
+    AIM.hl, AIM.hw, AIM.slack, AIM.lines = hl, hw, slack, out > 0
+    AIM.alpha = out <= 0 and 1 or (fade > 0 and math.max(0, 1 - out / fade) or 0)
+    AIM.capture = captured(along, across, slack)
+    return AIM
   end
 end
 local Flags = {}
@@ -14577,6 +14583,112 @@ local function drawTextRight(text, font, size, xRight, y, color)
   local ex = Desktop.text.exact
   ui.dwriteDrawText(text, size, TMP.text:set(ex and (xRight - tw) or px(xRight - tw), ex and y or px(y)), color)
   ui.popDWriteFont()
+end
+do
+  local SLOW = rgbm(COLOR_LIFT_SLOW.r, COLOR_LIFT_SLOW.g, COLOR_LIFT_SLOW.b, COLOR_LIFT_SLOW.mult)
+  local FAST = rgbm(COLOR_LIFT_FAST.r, COLOR_LIFT_FAST.g, COLOR_LIFT_FAST.b, COLOR_LIFT_FAST.mult)
+  local LINE, GLOW, CORE = rgbm(1, 1, 1, 0.8), rgbm(1, 1, 1, 1), rgbm(1, 1, 1, 1)
+  local ARROW, STOP = rgbm(BORDER_RED.r, BORDER_RED.g, BORDER_RED.b, 1), rgbm(BORDER_RED.r, BORDER_RED.g, BORDER_RED.b, 1)
+  local NUM, BACK = rgbm(COLOR_TITLE.r, COLOR_TITLE.g, COLOR_TITLE.b, 1), rgbm(COLOR_TEXT.r, COLOR_TEXT.g, COLOR_TEXT.b, 1)
+  local P1, P2 = vec2(0, 0), vec2(0, 0)
+  local P, Q = vec3(0, 0, 0), vec3(0, 0, 0)
+  local CORNER = 0.25
+  local CORNERS = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
+  local AHEAD = 20
+  local BEHIND = 12
+  local ASC = 2210 / 2048
+  local function topOf(base, size) return base - ASC * math.max(size, Desktop.text.minPx) end
+  local function box(up, a1, w1, a2, w2, color, r)
+    if up then ui.drawRectFilled(P1:set(px(w1), px(a1)), P2:set(px(w2), px(a2)), color, r)
+    else ui.drawRectFilled(P1:set(px(a1), px(w1)), P2:set(px(a2), px(w2)), color, r) end
+  end
+  function TMP.meter(a, b, w1, w2, g1, g2, line, mark, glow, pulse, s, up, alpha)
+    local k = alpha or 1
+    SLOW.mult, FAST.mult, LINE.mult = COLOR_LIFT_SLOW.mult * k, COLOR_LIFT_FAST.mult * k, 0.8 * k
+    local r = px(4 * s)
+    if g1 > a then box(up, a, w1, g1, w2, FAST, r) end
+    box(up, g1, w1, g2, w2, SLOW, r)
+    if b > g2 then box(up, g2, w1, b, w2, FAST, r) end
+    if up then ui.drawSimpleLine(P1:set(px(w1 - 2 * s), px(line)), P2:set(px(w2 + 2 * s), px(line)), LINE, 1)
+    else ui.drawSimpleLine(P1:set(px(line), px(w1 - 2 * s)), P2:set(px(line), px(w2 + 2 * s)), LINE, 1) end
+    if not mark then return end
+    local p = pulse or (0.5 + 0.5 * math.sin(2 * math.pi * LIFT_CARET_HZ * state.ui.clock))
+    if glow then
+      GLOW.mult = (0.15 + 0.35 * p) * k
+      box(up, mark - 4 * s, w1 - 5 * s, mark + 4 * s, w2 + 5 * s, GLOW, px(3 * s))
+    end
+    CORE.mult = (0.75 + 0.25 * p) * k
+    box(up, mark - 1.5 * s, w1 - 3 * s, mark + 1.5 * s, w2 + 3 * s, CORE, px(1 * s))
+  end
+  local function chevron(x, y, ux, uy, s)
+    local bx, by = x - ux * 16 * s, y - uy * 16 * s
+    P1:set(x, y)
+    ui.drawLine(P2:set(bx - uy * 20 * s, by + ux * 20 * s), P1, ARROW, 2 * s)
+    ui.drawLine(P1, P2:set(bx + uy * 20 * s, by - ux * 20 * s), ARROW, 2 * s)
+  end
+  local function at(dst, aim, a, b) return dst:set(aim.x + aim.fx * a - aim.fz * b, aim.y, aim.z + aim.fz * a + aim.fx * b) end
+  local function shown(p)
+    local v = ui.projectPoint(p)
+    if v.x ~= v.x or math.abs(v.x) == math.huge then return nil end
+    return v
+  end
+  function TMP.gridCorners(aim)
+    if not aim.lines then return end
+    for _, c in ipairs(CORNERS) do
+      local o = shown(at(P, aim, c[1] * aim.hl, c[2] * aim.hw))
+      local e = shown(at(Q, aim, c[1] * aim.hl * (1 - 2 * CORNER), c[2] * aim.hw))
+      if o and e then ui.drawLine(o, e, BORDER_RED, 3) end
+      e = shown(at(Q, aim, c[1] * aim.hl, c[2] * aim.hw * (1 - 2 * CORNER)))
+      if o and e then ui.drawLine(o, e, BORDER_RED, 3) end
+    end
+  end
+  function TMP.gridAim(aim, w, h, s)
+    local k = aim.alpha
+    if k <= 0 then return end
+    local cx, cy = w * 0.5, h * 0.5
+    if aim.capture then
+      P1:set(cx - 130 * s, cy - 45 * s)
+      P2:set(cx + 130 * s, cy + 45 * s)
+      local g = Drag.group
+      Drag.group = nil
+      drawPanel(P1, P2, BORDER_RED, s, 0.6 * k)
+      Drag.group = g
+      STOP.mult = 0.9 * k
+      drawText(TEXTS.gridStop, FONT_TITLE, 48 * s, TMP.a:set(cx - textWidth(TEXTS.gridStop, FONT_TITLE, 48 * s) / 2, topOf(cy + 17 * s, 48 * s)), STOP)
+      return
+    end
+    ARROW.mult = k
+    local half = 240 * s
+    local sc = half / aim.hw
+    local by = cy + 70 * s
+    local slack = aim.slack
+    local p, q = shown(at(P, aim, -aim.togo + AHEAD, aim.across)), shown(at(Q, aim, -aim.togo + AHEAD, 0))
+    local side = (p and q and q.x ~= p.x) and (q.x > p.x and 1 or -1) or 0
+    local d = math.abs(aim.across)
+    TMP.meter(cx - half, cx + half, by - 4 * s, by + 4 * s, cx - slack * sc, cx + slack * sc, cx,
+      side ~= 0 and cx + math.max(-half, math.min(half, -side * d * sc)) or nil, true, nil, s, false, k)
+    if side ~= 0 and d > slack then chevron(cx + side * (half + 38 * s), by, side, 0, s) end
+    local togo = aim.togo
+    if math.abs(togo) < 0.05 then togo = 0 end
+    local vb = by - 10 * s
+    local vt = vb - 240 * s
+    local vsc = (240 - BEHIND) * s / (aim.hl + slack)
+    local band = slack * vsc
+    local vc = vb - BEHIND * s - band
+    local my = math.max(vt, math.min(vb, vc - togo * vsc))
+    TMP.meter(vt, vb, cx - 4 * s, cx + 4 * s, vc - band, vc + band, vc, my, true, nil, s, true, k)
+    if togo ~= 0 then
+      local dir = togo > 0 and 1 or -1
+      chevron(cx, my - dir * 6 * s, 0, dir, s)
+    end
+    NUM.mult, BACK.mult = 0.7 * k, 0.7 * k
+    local nb = by + 38 * s
+    local t = string.format(TEXTS.gridAimM, togo)
+    drawText(t, FONT_TITLE, 30 * s, TMP.a:set(cx - textWidth(t, FONT_TITLE, 30 * s) / 2, topOf(nb, 30 * s)), NUM)
+    if togo < 0 then
+      drawText(TEXTS.gridBack, FONT_TITLE, 20 * s, TMP.a:set(cx - textWidth(TEXTS.gridBack, FONT_TITLE, 20 * s) / 2, topOf(nb + 28 * s, 20 * s)), BACK)
+    end
+  end
 end
 do
   local Lights = {}
@@ -25939,7 +26051,8 @@ function script.drawUI(exclusive)
     return
   end
   drawSessionWait()
-  GridPlace.draw(Flags.formation)
+  local aim = GridPlace.aim(Flags.formation)
+  if aim then TMP.gridCorners(aim) end
   if Broadcast and Broadcast.orgOn and Broadcast.orgOn() then
     Desktop.fontCheck()
     local sz = ac.getUI().windowSize
@@ -25951,6 +26064,7 @@ function script.drawUI(exclusive)
   local h = size.y
   local s = math.min(math.max((h / 1080) ^ 0.3, 1), 1.3)
   Desktop.text.minPx = Desktop.text.min * s
+  if aim then TMP.gridAim(aim, w, h, s) end
   local cellW, fixedW = {}, 0
   for i, c in ipairs(PANEL_CELLS) do
     if c.widest then
@@ -26100,16 +26214,8 @@ function script.drawUI(exclusive)
       local bx1, bx2 = p1.x + 16 * s, p2.x - 16 * s
       local by1, by2 = p1.y + 30 * s, p1.y + 38 * s
       local lim = bx1 + (bx2 - bx1) * LIFT_LIMIT_POS
-      ui.drawRectFilled(vec2(px(bx1), px(by1)), vec2(px(lim), px(by2)), COLOR_LIFT_SLOW, px(4 * s))
-      ui.drawRectFilled(vec2(px(lim), px(by1)), vec2(px(bx2), px(by2)), COLOR_LIFT_FAST, px(4 * s))
-      ui.drawSimpleLine(vec2(px(lim), px(by1 - 2 * s)), vec2(px(lim), px(by2 + 2 * s)), rgbm(1, 1, 1, 0.8), 1)
       local f = math.min(math.max(LIFT_LIMIT_POS - (cc.shown or cc.margin) * LIFT_SCALE, 0), 1)
-      local mx = bx1 + (bx2 - bx1) * f
-      local pulse = 0.5 + 0.5 * math.sin(2 * math.pi * LIFT_CARET_HZ * state.ui.clock)
-      ui.drawRectFilled(vec2(px(mx - 4 * s), px(by1 - 5 * s)), vec2(px(mx + 4 * s), px(by2 + 5 * s)),
-        rgbm(1, 1, 1, 0.15 + 0.35 * pulse), px(3 * s))
-      ui.drawRectFilled(vec2(px(mx - 1.5 * s), px(by1 - 3 * s)), vec2(px(mx + 1.5 * s), px(by2 + 3 * s)),
-        rgbm(1, 1, 1, 0.75 + 0.25 * pulse), px(1 * s))
+      TMP.meter(bx1, bx2, by1, by2, bx1, lim, lim, bx1 + (bx2 - bx1) * f, true, nil, s)
       local ly = p1.y + 41 * s
       drawText(TEXTS.liftSlower, FONT_MONO, 10 * s, TMP.a:set(bx1, ly), COLOR_DIM)
       local mid = string.format(TEXTS.liftLimit, cc.zone.gainTolerance)
@@ -26145,12 +26251,7 @@ function script.drawUI(exclusive)
           local bx1, bx2 = p1.x + 16 * s, p2.x - 16 * s
           local by1, by2 = p1.y + 30 * s, p1.y + 38 * s
           local lim = bx1 + (bx2 - bx1) * LIFT_LIMIT_POS
-          ui.drawRectFilled(vec2(px(bx1), px(by1)), vec2(px(lim), px(by2)), COLOR_LIFT_SLOW, px(4 * s))
-          ui.drawRectFilled(vec2(px(lim), px(by1)), vec2(px(bx2), px(by2)), COLOR_LIFT_FAST, px(4 * s))
-          ui.drawSimpleLine(vec2(px(lim), px(by1 - 2 * s)), vec2(px(lim), px(by2 + 2 * s)), rgbm(1, 1, 1, 0.8), 1)
-          local mx = bx1 + (bx2 - bx1) * k
-          ui.drawRectFilled(vec2(px(mx - 1.5 * s), px(by1 - 3 * s)), vec2(px(mx + 1.5 * s), px(by2 + 3 * s)),
-            rgbm(1, 1, 1, 0.75 + 0.25 * pulse), px(1 * s))
+          TMP.meter(bx1, bx2, by1, by2, bx1, lim, lim, bx1 + (bx2 - bx1) * k, false, pulse, s)
           local ly = p1.y + 41 * s
           drawText(TEXTS.liftSlower, FONT_MONO, 10 * s, TMP.a:set(bx1, ly), COLOR_DIM)
           drawTextRight(TEXTS.liftFaster, FONT_MONO, 10 * s, bx2, ly, COLOR_DIM)
