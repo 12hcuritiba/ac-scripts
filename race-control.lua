@@ -411,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V429 - 2026.12.18'
+local RC_VERSION = 'V430 - 2026.12.18'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -768,7 +768,7 @@ local TEXTS = {
   dirNoRed = 'No red flag nor VSC on', redKmrOn = 'KMR admin: logged in', redKmrOff = 'KMR admin: type /kmr login <password> in the chat',
   redPlace = 'pit place', redLane = 'pit lane', redTrack = 'track',
   where = { menu = 'MENU (ESC)', box = 'BOX (LOBBY)', pit = 'PIT', pitlane = 'PIT LANE', grid = 'GRID', stopped = 'STOPPED',
-    track = 'TRACK' }, redCount = 'In the pits %d / %d - over the limit %d',
+    track = 'TRACK', wrongWay = 'Wrong way' }, redCount = 'In the pits %d / %d - over the limit %d',
   scrPerf = 'PERFORMANCE', perfRows = { fps = 'FPS', cpu = 'CPU', gpu = 'GPU', ping = 'PING (ms)' },
   scrCalc = 'STRATEGY CALCULATOR', calcNotCar = 'not sent to the car', calcFuel = 'Fuel/lap', calcWear = 'Wear/lap (worst tyre)',
   calcLap = 'Mean lap', calcLaps = 'Flying laps',
@@ -869,7 +869,7 @@ local TEXTS = {
     classPos = 'Class position', narrator = 'Narrator', commentator = 'Commentator',
     setF1 = 'Car (F1)', setF6 = 'Car onboard (F6)', f1Cams = { 'Cockpit', 'Chase', 'Far chase', 'Bonnet', 'Bumper', 'Dash' },
     pipAl = { duel = 'Battle', pit = 'Pitlane', pitIn = 'Pit entry', pitBox = 'Stopped at the pits', pitOut = 'Pit exit', slow = 'Slow', stop = 'Stopped', broken = 'Broken', oil = 'Oil',
-      spin = 'Loss of control', cut = 'Cut', crash = 'Collision' },
+      spin = 'Loss of control', cut = 'Cut', crash = 'Collision', wrong = 'Wrong way', lost = 'Connection lost' },
     penDt = 'Drive-through', penSg = 'Stop & go %d s', penLaps = '%d laps to serve', penLap0 = 'serve in this lap', penDsq = 'Disqualified',
     resK = 'Results', resUn = 'Unofficial result', resNote = 'Subject to validation by race control, to penalties and to the review of protests', resAll = 'Overall', resHead = { 'Pos.', 'No.', 'Driver', 'Team', 'Tyre', 'Laps', 'Stops', 'Swaps', 'Best lap', 'Gap' }, chq = 'Chequered flag',
     opSessions = 'Sessions', opRules = 'Rules', opDrivers = 'Drivers per team', opStops = 'Pit stops required', opSwaps = 'Driver swaps required',
@@ -904,7 +904,8 @@ local TEXTS = {
   flagYellow = 'YELLOW FLAG',
   flagYellowLine = 'Slow down - no overtaking',
   flagIncidentAhead = '%s %s %.0f m ahead',
-  flagIncident = { stopped = 'stopped', broken = 'broken down', oil = 'engine failure', spin = 'lost control' },
+  flagIncident = { stopped = 'stopped', broken = 'broken down', oil = 'engine failure', spin = 'lost control',
+    ['wrong way'] = 'driving the wrong way', lost = 'lost connection' },
   flagCausedBy = 'Incident - %s',
   flagWhite = 'WHITE FLAG',
   flagWhiteLine = 'Slow car ahead',
@@ -2470,11 +2471,14 @@ do
       end
     end
   end
+  local function stalledSince(e)
+    return e.stillT and e.moving and state.ui.clock - e.stillT >= STALL_SECONDS and e.stillT or nil
+  end
   function Connection.level(i)
     local e = Connection.cars[i]
     if not e then return 'ok' end
     local avg, dev = stats(e.pings)
-    local stalled = e.stillT and e.moving and state.ui.clock - e.stillT >= STALL_SECONDS
+    local stalled = stalledSince(e) ~= nil
     local full = #e.pings >= 4
     if stalled or (full and avg > PING_KICK) or (full and dev > DEV_KICK) then return 'bad', avg, dev, stalled end
     if (e.ping or 0) > PING_WARN then return 'warn', avg, dev, false end
@@ -2544,6 +2548,7 @@ do
           e.stillT = now
         end
         if p then e.lastX, e.lastZ = p.x, p.z end
+        if Connection.onLost ~= nil then Connection.onLost(i, not r.staff and stalledSince(e) or nil) end
         local parked = CarRead.parked(c)
         if parked and not e.parked then e.parkedT = now end
         if not c.isInPitlane then e.parkedT = nil end
@@ -2600,7 +2605,7 @@ do
     local d = math.abs(CarRead.num(c.splinePosition) - pos)
     d = math.min(d, 1 - d) * len
     if len > 0 and d > TRUST_POS_M then return refuse('incident', sender, string.format('%.0f m from the car', d)) end
-    if (kind == 2 or kind == 3) and CarRead.num(c.speedKmh) > TRUST_STOPPED_KMH then
+    if kind == 2 and CarRead.num(c.speedKmh) > TRUST_STOPPED_KMH then
       return refuse('incident', sender, string.format('stopped at %.0f km/h', CarRead.num(c.speedKmh)))
     end
     return true
@@ -8047,9 +8052,8 @@ do
   end
   local function raceFlag() return state.code80 or 'green' end
   local function driverFlag()
-    local f = sim.raceFlagType
-    if f == ac.FlagType.Caution then return 'yellow' end
-    if f == ac.FlagType.FasterCar then return 'blue' end
+    if PitStops.yellowNow ~= nil and PitStops.yellowNow() then return 'yellow' end
+    if sim.raceFlagType == ac.FlagType.FasterCar then return 'blue' end
     return 'none'
   end
   local function windowOf(startMin, endMin)
@@ -9158,7 +9162,7 @@ do
   end
 end
 local WrongWay = {}
-sessionPart('wrongWay', WrongWay, function() return { back = 0 } end)
+sessionPart('wrongWay', WrongWay, function() return { back = 0, run = 0, on = false } end)
 do
   local STOPPED_KMH = 1
   local gameOff = false
@@ -9174,21 +9178,31 @@ do
         .. ')')
     end
     local rule = config.wrongWay
+    local m = CarRead.motion
+    local pointing = CarRead.trackAngle(car, car.look.x, car.look.z)
+    local right, stopped = pointing ~= nil and pointing <= rule.angle, car.speedKmh < STOPPED_KMH
+    local against = not right and not stopped and not car.isInPitlane and CarRead.wrongWayNow(car)
+    if right then
+      WrongWay.run, WrongWay.on = 0, false
+    elseif stopped then
+      WrongWay.run = 0
+    elseif against then
+      WrongWay.run = WrongWay.run + m.dist
+      if WrongWay.run >= rule.showMeters then WrongWay.on = true end
+    end
     if rule.penalty ~= 'DSQ' or Rules.dsqOn() then
       WrongWay.reset()
       return
     end
     if car.isInPitlane then return end
-    local m = CarRead.motion
-    local pointing = CarRead.trackAngle(car, car.look.x, car.look.z)
     local before = WrongWay.back
-    if car.speedKmh < STOPPED_KMH or (pointing and pointing <= rule.angle) then
+    if stopped or right then
       WrongWay.back = 0
       if before >= rule.showMeters then
-        rcLog(TEXTS.rc.wrongWayOff, string.format('%.0f m - %s', before, car.speedKmh < STOPPED_KMH and 'car stopped'
+        rcLog(TEXTS.rc.wrongWayOff, string.format('%.0f m - %s', before, stopped and 'car stopped'
           or string.format('back within %d deg (%.0f deg)', rule.angle, pointing)))
       end
-    elseif CarRead.wrongWayNow(car) then
+    elseif against then
       WrongWay.back = WrongWay.back + m.dist
       if before < rule.showMeters and WrongWay.back >= rule.showMeters then
         rcLog(TEXTS.rc.wrongWay, string.format('%.0f deg from the track - %.0f m', pointing, WrongWay.back))
@@ -9747,27 +9761,40 @@ do
 end
 local Flags = {}
 do
-  local INC = { none = 0, slow = 1, stopped = 2, broken = 3, oil = 4, spin = 5, dsq = 6 }
+  local INC = { none = 0, slow = 1, stopped = 2, broken = 3, oil = 4, spin = 5, dsq = 6, wrongWay = 7, lost = 8 }
   local INC_RESEND = 20
   local INC_EXPIRE = 45
   local STOPPED_KMH = 5
   local STOPPED_SECONDS = 3
   Flags.stoppedSeconds = STOPPED_SECONDS
-  local incNames = { [1] = 'slow', [2] = 'stopped', [3] = 'broken', [4] = 'oil', [5] = 'spin', [6] = 'disqualified' }
-  local FLAG_OF = { [INC.slow] = 'white', [INC.stopped] = 'yellow', [INC.broken] = 'yellow', [INC.oil] = 'yellow', [INC.spin] = 'yellow' }
+  local incNames = { [1] = 'slow', [2] = 'stopped', [3] = 'broken', [4] = 'oil', [5] = 'spin', [6] = 'disqualified', [7] = 'wrong way', [8] = 'lost' }
+  local FLAG_OF = { [INC.slow] = 'white', [INC.stopped] = 'yellow', [INC.broken] = 'yellow', [INC.oil] = 'yellow', [INC.spin] = 'yellow',
+    [INC.wrongWay] = 'yellow', [INC.lost] = 'yellow' }
   local sendIncident = ac.OnlineEvent({
     ac.StructItem.key('amxracing.race-control.inc'),
     incKind = ac.StructItem.uint8(),
     incPos = ac.StructItem.uint16(),
   }, function(sender, msg) Flags.receive(sender, msg) end, nil, nil, { processPostponed = true })
   local function ownKind(car)
-    if car.isInPitlane then return INC.none end
+    if car.isInPitlane then Flags.slowSince = nil return INC.none end
+    local F = Flags.formation
+    local proc = Session.beforeStart() or state.hold or state.restart or Flags.onGrid or (F and (F.phase == 'end' or F.phase == 'pregrid' or F.phase == 'gridwait'))
+    if car.speedKmh < config.flags.passSlowKmh and not proc and not (F and F.running()) and not state.redFlag and not state.code80 and not state.postRed and Flags.ending ~= 'finished' then
+      Flags.slowSince = Flags.slowSince or state.ui.clock
+    else
+      Flags.slowSince = nil
+    end
     if CarRead.num(car.engineLifeLeft) <= 0 then return INC.oil end
+    if WrongWay.on then
+      Flags.ownSince = state.ui.clock - STOPPED_SECONDS
+      return INC.wrongWay
+    end
     if state.repair.class == 'beyond' then return INC.broken end
-    if Lap.lostControl() then return INC.spin end
-    if car.speedKmh < STOPPED_KMH and not Session.beforeStart() and not state.hold and not state.restart and not Flags.onGrid
-        and not (Flags.formation and (Flags.formation.phase == 'end' or Flags.formation.phase == 'pregrid' or Flags.formation.phase == 'gridwait')) then
-      local F = Flags.formation
+    if Lap.lostControl() then
+      Flags.ownSince = state.ui.clock - STOPPED_SECONDS
+      return INC.spin
+    end
+    if car.speedKmh < STOPPED_KMH and not proc then
       local grid = F and F.on() and (F.phase == 'lap' or F.phase == 'done') and not F.leftGrid
       if grid and not F.myTurnT then
         Flags.ownSince = nil
@@ -9780,6 +9807,7 @@ do
     end
     if state.repair.class == 'repair' then return INC.slow end
     if Rules.dsqOn() then return INC.dsq end
+    if Flags.slowSince and state.ui.clock - Flags.slowSince >= STOPPED_SECONDS then return INC.slow end
     return INC.none
   end
   function Flags.receive(sender, msg)
@@ -9794,11 +9822,11 @@ do
     local oilPos = kind == INC.oil and pos or (old and old.oilPos)
     local oilT = kind == INC.oil and state.ui.clock or (old and old.oilT)
     local since = old and old.kind == kind and old.since or state.ui.clock
-    Flags.incidents[i] = { kind = kind, pos = pos, t = state.ui.clock, oilPos = oilPos, oilT = oilT, since = since, cuts = cuts }
+    Flags.incidents[i] = { kind = kind, pos = pos, t = state.ui.clock, oilPos = oilPos, oilT = oilT, since = since, cuts = cuts, lost = old and old.lost }
     local d = (cuts - (old and old.cuts or 0)) % 16
     if d >= 1 and d <= 3 then BroadcastAlerts.cut(i, pos) end
     if old and old.kind == INC.spin and kind ~= INC.spin then Flags.regained(i) end
-    if old and old.kind == INC.stopped and kind == INC.none then Flags.regained(i) end
+    if old and (old.kind == INC.stopped or old.kind == INC.wrongWay) and kind == INC.none then Flags.regained(i) end
     if kind ~= INC.none and Flags.formation then Flags.formation.detach(i) end
   end
   local function gone(i)
@@ -9811,17 +9839,26 @@ do
       kind = Flags.own
     else
       local inc = Flags.incidents[i]
-      if inc and not inc.out and not gone(i) and state.ui.clock - inc.t <= INC_EXPIRE then kind, pos, t = inc.kind, inc.pos, inc.since or inc.t end
+      if inc and not gone(i) then
+        if not inc.out and state.ui.clock - inc.t <= INC_EXPIRE then kind, pos, t = inc.kind, inc.pos, inc.since or inc.t end
+        if inc.lost and FLAG_OF[kind or INC.none] ~= 'yellow' then kind, pos, t = INC.lost, CarRead.num(ac.getCar(i).splinePosition), inc.lost end
+      end
     end
     if not kind or kind == INC.none then return nil end
     return incNames[kind], FLAG_OF[kind], pos, t
   end
   function Flags.offField(i)
     local name, flag = Flags.incidentOf(i)
+    if name == 'lost' and (state.postRed or (Flags.formation and (Flags.formation.running() or Flags.formation.boxLeave))) then return false end
     return flag == 'yellow' or name == 'disqualified'
   end
-  function Flags.passAllowed(i, kmh, gapM, slowKmh, slowFarM, farM, leadKmh, stopKmh, cause)
-    if Flags.offField(i) or i == cause then return true end
+  Connection.onLost = function(i, since)
+    local inc = Flags.incidents[i]
+    if inc then inc.lost = since
+    elseif since then Flags.incidents[i] = { kind = INC.none, pos = 0, t = since, since = since, lost = since } end
+  end
+  function Flags.passAllowed(i, kmh, gapM, slowKmh, slowFarM, farM, leadKmh, stopKmh)
+    if Flags.offField(i) then return true end
     if not slowKmh then return false end
     if stopKmh and kmh <= stopKmh then return true end
     if leadKmh then return kmh < leadKmh end
@@ -9835,19 +9872,20 @@ do
   local function publish(car)
     local kind = CarRead.isStaff(0) and INC.none or ownKind(car)
     local clock = state.ui.clock
-    if kind ~= Flags.sentKind or Flags.cutN ~= Flags.sentCut or (kind ~= INC.none and clock - Flags.sentT >= INC_RESEND) then
+    local place = math.floor(math.min(math.max(CarRead.num(car.splinePosition), 0), 1) * 65535)
+    local sector = (kind == INC.broken or kind == INC.wrongWay) and car.speedKmh >= STOPPED_KMH and Lap.sectorOf(place / 65535) or nil
+    if kind ~= Flags.sentKind or Flags.cutN ~= Flags.sentCut or (kind ~= INC.none and clock - Flags.sentT >= INC_RESEND) or (sector and sector ~= Flags.sentSector) then
       if kind ~= Flags.sentKind then
         rcLog(TEXTS.rc.incident, kind == INC.none and 'cleared' or incNames[kind])
         if kind == INC.stopped or kind == INC.broken or kind == INC.oil or kind == INC.spin then AppLink.clipWant('incident', TEXTS['replayInc_' .. incNames[kind]]) end
         if kind == INC.spin then Audit.add('RC', TEXTS.bc.pipAl.spin, true, 'points') end
-        if Flags.sentKind == INC.stopped and kind == INC.none then Flags.regained(0) end
+        if (Flags.sentKind == INC.stopped or Flags.sentKind == INC.wrongWay) and kind == INC.none then Flags.regained(0) end
       end
-      Flags.sentKind, Flags.sentT, Flags.sentCut = kind, clock, Flags.cutN
+      Flags.sentKind, Flags.sentT, Flags.sentCut, Flags.sentSector = kind, clock, Flags.cutN, sector
       if kind ~= INC.none and Flags.formation then Flags.formation.detach(0) end
       OnlineQueue.push(sendIncident, { incKind = kind + 16 * (Flags.cutN % 16),
-        incPos = math.floor(math.min(math.max(CarRead.num(car.splinePosition), 0), 1) * 65535) }, nil)
-      local pos = math.min(math.max(CarRead.num(car.splinePosition), 0), 1)
-      state.incOut, state.incSid = string.format('%d|%d|%d', kind, Lap.sectorOf(pos), math.floor(serverTimeMs())), Session.id
+        incPos = place }, nil)
+      state.incOut, state.incSid = string.format('%d|%d|%d', kind, Lap.sectorOf(place / 65535), math.floor(serverTimeMs())), Session.id
     end
     Flags.own = kind
   end
@@ -9999,13 +10037,13 @@ do
     end
     local slow, slip
     for i, inc in pairs(Flags.incidents) do
-      if clock - inc.t > INC_EXPIRE then
+      if clock - inc.t > INC_EXPIRE and not inc.lost then
         Flags.incidents[i] = nil
       else
         local c = ac.getCar(i)
-        if gone(i) then inc.out = true end
+        if gone(i) then inc.out, inc.lost = true, nil end
         local name, flag, pos = Flags.incidentOf(i)
-        local d = ahead(car, pos or inc.pos)
+        local d = ahead(car, c and CarRead.num(c.splinePosition) or pos or inc.pos)
         if flag == 'yellow' and d <= cfg.yellowMeters and not yellow then
           yellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine,
             string.format(TEXTS.flagIncidentAhead, carTag(i), TEXTS.flagIncident[name], d) }
@@ -10021,19 +10059,11 @@ do
     end
     local g, cause = sim.raceFlagType, sim.raceFlagCause
     if cause and cause >= 0 and CarRead.isStaff(cause) then g = nil end
-    Flags.yellowOwn = false
-    Flags.yellowCause = g == ac.FlagType.Caution and cause and cause > 0 and cause or nil
-    if g == ac.FlagType.Caution and not yellow then
-      yellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine,
-        cause and cause >= 0 and string.format(TEXTS.flagCausedBy, carTag(cause)) or '' }
-      Flags.localYellow = true
-      Flags.yellowOwn = cause == 0
-    end
     local ownYellow
     if not yellow and select(2, Flags.incidentOf(0)) == 'yellow' then
       ownYellow = { 2, 'yellow', TEXTS.flagYellow, TEXTS.flagYellowLine, string.format(TEXTS.flagCausedBy, carTag(0)) }
       yellow = ownYellow
-      Flags.localYellow, Flags.yellowOwn = true, true
+      Flags.localYellow = true
     end
     for i, t in pairs(Flags.giveBack) do
       if yellow and Flags.localYellow then
@@ -10084,8 +10114,8 @@ do
   end
   local RED_PASS_SPLINE = 0.02
   local RED_MOVING_KMH = 10
-  local function passAllowed(r, cause)
-    return Flags.passAllowed(r.i, CarRead.num(r.c.speedKmh), CarsTick.aheadM(r), config.flags.passSlowKmh, config.flags.passFarM, nil, nil, RED_MOVING_KMH, cause)
+  local function passAllowed(r)
+    return Flags.passAllowed(r.i, CarRead.num(r.c.speedKmh), CarsTick.aheadM(r), config.flags.passSlowKmh, config.flags.passFarM, nil, nil, RED_MOVING_KMH)
   end
   local function exitQueue(car)
     if not (state.postRed or (Flags.formation and Flags.formation.boxLeave)) or not car.isInPitlane or sim.raceSessionType ~= ac.SessionType.Race
@@ -10123,6 +10153,9 @@ do
       if not c or not c.isConnected or c.isInPitlane or car.isInPitlane then
         Flags.giveBack[i] = nil
         ac.log(string.format('race-control: yellow flag overtake of car %d: the car left the track, nothing to give back', i))
+      elseif Flags.offField(i) then
+        Flags.giveBack[i] = nil
+        ac.log(string.format('race-control: yellow flag overtake of car %d: the car is out of the field, nothing to give back', i))
       elseif sideOf(car, c) < 0 then
         Flags.giveBack[i] = nil
         ac.log(string.format('race-control: yellow flag overtake of car %d: place given back', i))
@@ -10133,7 +10166,7 @@ do
         Rules.sgAddSeconds(config.flags.yellowPassSG, string.format(TEXTS.yellowPassSG, carTag(i)), 'YP' .. tostring(CarRead.number(i)))
       end
     end
-    if not Flags.localYellow or state.code80 or Flags.yellowOwn or Lap.lostControl() or (Flags.formation and Flags.formation.running()) or state.postRed then
+    if not Flags.localYellow or state.code80 or Flags.offField(0) or (Flags.formation and Flags.formation.running()) or state.postRed then
       if next(yellowSide) then yellowSide = {} end
       return
     end
@@ -10144,15 +10177,15 @@ do
         local d = sideOf(car, c)
         local side = d > 0 and 1 or -1
         if yellowSide[i] == -1 and side == 1 and math.abs(d) < RED_PASS_SPLINE and not Flags.giveBack[i] then
-          if passAllowed(r, Flags.yellowCause) then
-            ac.log(string.format('race-control: car %d passed under the yellow flag: allowed (out of the field, stopped, slow and far, or the cause of the yellow)', i))
+          if passAllowed(r) then
+            ac.log(string.format('race-control: car %d passed under the yellow flag: allowed (out of the field, stopped, or slow and far)', i))
           else
             Flags.giveBack[i] = clock
             ac.log(string.format('race-control: overtake under the yellow flag (car %d): give the place back', i))
             showNotice(TEXTS.rcTitle, string.format(TEXTS.flagGiveBack, carTag(i), config.flags.yellowGiveBackSeconds))
           end
         end
-        yellowSide[i] = side
+        yellowSide[i] = not Flags.offField(i) and side or nil
       else
         yellowSide[i] = nil
       end
@@ -10455,14 +10488,15 @@ do
     if CarsTick.frame then Flags.current = pick(car) end
   end
   sessionPart('flags', Flags, function()
-    return { incidents = {}, own = 0, ownSince = SESSION_NONE, sentKind = 0, sentT = -1e9, cutN = 0, sentCut = 0, greenUntil = 0, lastGroup = SESSION_NONE,
+    return { incidents = {}, own = 0, ownSince = SESSION_NONE, slowSince = SESSION_NONE, sentKind = 0, sentT = -1e9, cutN = 0, sentCut = 0, sentSector = SESSION_NONE, greenUntil = 0, lastGroup = SESSION_NONE,
       sector = SESSION_NONE, lastLap = SESSION_NONE, ending = SESSION_NONE, overLeader = SESSION_NONE, whiteLap = SESSION_NONE, leadSeen = SESSION_NONE, endMs = SESSION_NONE, whiteGot = false, prevPitlane = SESSION_NONE, prevSp = SESSION_NONE,
       timeSeen = false, hudT = 0, redSent = SESSION_NONE, redSentT = -1e9, redLocked = false, redWasUp = false, redSince = SESSION_NONE,
       redReceived = false, redPrevLane = SESSION_NONE, redSwaps = {}, mySwapMs = SESSION_NONE, restartUntil = SESSION_NONE, swapSentT = -1e9, turnAt = {}, pxAhead = SESSION_NONE, backNow = false,
       lightsSent = SESSION_NONE, lightsSentT = -1e9, redOver = false, redOverSince = SESSION_NONE, localYellow = false, giveBack = {},
-      yellowOwn = SESSION_NONE, yellowCause = SESSION_NONE, current = SESSION_NONE, exitLine = SESSION_NONE, exitWait = SESSION_NONE, parkedLine = SESSION_NONE,
+      current = SESSION_NONE, exitLine = SESSION_NONE, exitWait = SESSION_NONE, parkedLine = SESSION_NONE,
       sr = {}, onGrid = false, srGoUntil = 0, abortUntil = SESSION_NONE, dtTaking = false }
   end, { 'formation' })
+  PitStops.yellowNow = function() return Flags.localYellow end
 end
 do
   Flags.sr = {}
@@ -13012,9 +13046,8 @@ function Panel.cellSwap()
 end
 function Panel.cellTrack()
   if state.code80 then return { value = state.code80, color = 'yellow' } end
-  local flag = sim.raceFlagType
-  if flag == ac.FlagType.Caution then return { value = TEXTS.trackYellow, color = 'yellow' } end
-  if flag == ac.FlagType.FasterCar then return { value = TEXTS.trackBlue, color = 'blue' } end
+  if Flags.localYellow then return { value = TEXTS.trackYellow, color = 'yellow' } end
+  if sim.raceFlagType == ac.FlagType.FasterCar then return { value = TEXTS.trackBlue, color = 'blue' } end
   return nil
 end
 function Panel.cellPenalties()
@@ -13063,9 +13096,8 @@ function Panel.frameColor()
   if state.code80 or DICT.code80Kinds[nflag] then return BORDER_YELLOW end
   if nflag == 'GREEN FLAG' then return BORDER_GREEN end
   local on = math.floor(state.ui.clock / BLINK_SECONDS) % 2 == 0
-  local flag = sim.raceFlagType
-  if on and flag == ac.FlagType.Caution then return BORDER_YELLOW end
-  if on and flag == ac.FlagType.FasterCar then return BORDER_BLUE end
+  if on and Flags.localYellow then return BORDER_YELLOW end
+  if on and sim.raceFlagType == ac.FlagType.FasterCar then return BORDER_BLUE end
   return BORDER_BASE
 end
 local PANEL_CELLS = {
@@ -20151,7 +20183,7 @@ float4 main(PS_IN pin) {
       return r ~= nil and CR.chkOf(r) == true
     end
     local PIP_BG = rgbm(10 / 255, 12 / 255, 16 / 255, 0.9)
-    local PIP_TAG = { duel = FLAGC.yellow, pit = FLAGC.green, stop = FLAGC.red, broken = FLAGC.red, oil = FLAGC.red, crash = FLAGC.red }
+    local PIP_TAG = { duel = FLAGC.yellow, pit = FLAGC.green, stop = FLAGC.red, broken = FLAGC.red, oil = FLAGC.red, crash = FLAGC.red, wrong = FLAGC.red, lost = FLAGC.red }
     local function pipTag(P)
       if P.alert then
         local al = TEXTS.bc.pipAl or {}
@@ -23385,7 +23417,7 @@ end)()
 BroadcastAlerts = { text = '', tyres = '', tyreOf = {} }
 do
   local duels, pits, pitWas = {}, {}, {}
-  local ALERT_OF = { slow = 'slow', stopped = 'stop', broken = 'broken', oil = 'oil', spin = 'spin' }
+  local ALERT_OF = { slow = 'slow', stopped = 'stop', broken = 'broken', oil = 'oil', spin = 'spin', ['wrong way'] = 'wrong', lost = 'lost' }
   local tyresBuf, seen = {}, {}
   local function slotOf(i)
     local c = ac.getCar(i)
@@ -25357,7 +25389,7 @@ local drawDesktopUI = (function()
   end
   local WHERE_COLOR = { menu = PANEL_COLORS.red, box = COLOR_DIM, pit = PANEL_COLORS.green, pitlane = PANEL_COLORS.yellow,
     grid = COLOR_TITLE, stopped = PANEL_COLORS.red, track = COLOR_TITLE }
-  local function dataCells(i, c)
+  local function dataCells(i, c, wrong)
     local lvl, avg, dev, stalled = Connection.level(i)
     local ping = CarRead.num(c.ping)
     local conn = stalled and TEXTS.connStalled
@@ -25369,7 +25401,7 @@ local drawDesktopUI = (function()
       { TEXTS.connLap .. lapTimeText(c.lapTimeMs), COLOR_DIM },
       { string.format(TEXTS.connSector, CarRead.num(c.currentSector) + 1), COLOR_DIM },
       { string.format(TEXTS.connSpline, CarRead.num(c.splinePosition)), COLOR_DIM },
-      { TEXTS.where[Connection.where(i, c)], WHERE_COLOR[Connection.where(i, c)] },
+      { TEXTS.where[wrong and 'wrongWay' or Connection.where(i, c)], wrong and PANEL_COLORS.red or WHERE_COLOR[Connection.where(i, c)] },
       { ping > 0 and string.format(TEXTS.connPing, ping) or TEXTS.connPingNone, ping > Connection.PING_WARN and col or COLOR_DIM },
       { conn, col },
     }, lvl
@@ -25441,7 +25473,10 @@ local drawDesktopUI = (function()
     local gone = Connection.gone()
     local cells, alerts = {}, {}
     for _, e in ipairs(cars) do
-      local list, lvl = dataCells(e.i, e.c)
+      local wrong = Flags.incidentOf(e.i) == 'wrong way'
+      local list, lvl = dataCells(e.i, e.c, wrong)
+      if wrong then table.insert(alerts, 1, string.format(TEXTS.connAlertCar, tostring(CarRead.number(e.i)), tostring(ac.getDriverName(e.i) or ''),
+        TEXTS.where.wrongWay .. ' ' .. string.format(TEXTS.connSector, CarRead.num(e.c.currentSector) + 1))) end
       cells[e.i] = list
       if lvl == 'bad' then alerts[#alerts + 1] = string.format(TEXTS.connAlertCar, tostring(CarRead.number(e.i)),
         tostring(ac.getDriverName(e.i) or ''), list[6][1]) end
@@ -26933,6 +26968,8 @@ function script.update(dt)
       WrongDriver.invalidSwap(car)
       WrongWay.update(car)
       StopAndGo.update(car)
+    else
+      WrongWay.update(car)
     end
     if l.seq > state.ui.lastSeq then
       for _, it in ipairs(l.items) do
