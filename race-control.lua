@@ -411,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V431 - 2026.12.18'
+local RC_VERSION = 'V434 - 2026.12.19'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -16237,7 +16237,7 @@ local drawRaceScreens = (function()
     if name:find('Rain') or name:find('Drizzle') or name:find('Thunder') or name:find('Snow') or name:find('Sleet') then return 0.9 end
     return 0.5
   end
-  local Radar = { geo = nil, loop = nil, canvas = nil, canvasT = nil, NORTH = 3 }
+  local Radar = { geo = nil, loop = nil, canvas = nil, canvasT = nil, NORTH = 6 }
   Radar.STOPS = { { 0, 120, 215, 240 }, { 0.30, 40, 120, 230 }, { 0.55, 250, 220, 40 }, { 0.78, 240, 120, 40 }, { 1, 170, 60, 220 } }
   function Radar.pcolor(v)
     v = math.min(math.max(v, 0), 1)
@@ -16966,7 +16966,7 @@ float4 main(PS_IN pin) {
         { TEXTS.scrWxAir, now and string.format('%.0f / %.0f C / %.0f%%', now.air, now.road, now.hum) or '-' },
         { TEXTS.scrWxWind, now and Radar.windText(now, true) or '-' },
         { TEXTS.scrWxRain, now and string.format(TEXTS.wxRainFmt, now.chance * 100, CarRead.num(sim.rainWetness) * 100) or '-' },
-        { TEXTS.scrTrack, string.format(TEXTS.wxGripFmt, CarRead.num(sim.roadGrip) * 100) },
+        { TEXTS.scrTrack, TEXTS.trackGrip[CarRead.gripName(CarRead.num(sim.roadGrip) * 100)] },
         { TEXTS.scrWxNext, segs[3] and string.format('%s %s', hhmm(segs[3].minute), Radar.skyOf(segs[3])) or '-' },
       }
       for _, l in ipairs(lines) do
@@ -18077,14 +18077,14 @@ float4 main(PS_IN pin) {
           local ms = tonumber(x.best)
           if ms and ms > 0 and RaceTable.classOfModel(x.car) == cls and (not cl or ms < cl) then cl = ms end
         end
-        local function range(f, fmt)
+        local function range(f, fmt, name)
           local a, b
           for _, l in ipairs(P.laps) do
             local v = tonumber(l[f])
             if v then a, b = math.min(a or v, v), math.max(b or v, v) end
           end
           if not a then return '-' end
-          a, b = string.format('%.0f', a), string.format('%.0f', b)
+          if name then a, b = name(a), name(b) else a, b = string.format('%.0f', a), string.format('%.0f', b) end
           return string.format(fmt, a == b and a or (a .. '-' .. b))
         end
         local names, seen = {}, {}
@@ -18109,7 +18109,7 @@ float4 main(PS_IN pin) {
           return top and Radar.windText({ dir = top * 22.5, vmin = lo / 3.6, vmax = hi / 3.6 }, true) or '-'
         end
         P.wx = { { TEXTS.rep.wxAir, range('air', '%s °C') }, { TEXTS.rep.wxRoad, range('road', '%s °C') }, { TEXTS.rep.wxHum, range('hum', '%s%%') }, { TEXTS.rep.wxRain, range('rain', '%s%%') },
-          { TEXTS.scrWxWind, wind() }, { TEXTS.rep.wxGrip, range('grip', '%s%%') } }
+          { TEXTS.scrWxWind, wind() }, { TEXTS.rep.wxGrip, range('grip', '%s', function(v) return TEXTS.trackGrip[CarRead.gripName(v)] end) } }
         P.bst = Lap.bestOf(P.laps)
         for q, v in pairs(P.bst.s) do db[q + 1] = v end
         P.sts = Stint.list(P.laps, function(a, b) return a.st ~= b.st end)
@@ -18536,7 +18536,7 @@ float4 main(PS_IN pin) {
           local wet = tonumber(la.wet)
           row(p1, y, s, { { string.format('%s %s · %s %s · %s %s · %s %s · %s', H.hdrFuel, la.fuel and string.format('%.1f', tonumber(la.fuel) or 0) or '-', H.hdrTyre, cell(la.compound),
             H.airRoad, string.format('%s/%s', la.air and string.format('%.0f', tonumber(la.air) or 0) or '-', la.road and string.format('%.0f', tonumber(la.road) or 0) or '-'),
-            H.grip, la.grip and string.format('%.0f%%', tonumber(la.grip) or 0) or '-', wet == nil and '-' or wet > 0.05 and TEXTS.trackWet or TEXTS.trackDry), 14, COLOR_DIM } })
+            H.grip, la.grip and TEXTS.trackGrip[CarRead.gripName(tonumber(la.grip) or 0)] or '-', wet == nil and '-' or wet > 0.05 and TEXTS.trackWet or TEXTS.trackDry), 14, COLOR_DIM } })
           y = y + ROW * s
           row(p1, y, s, { { string.format('%s %s · %s %s · %s %s', H.life, cell(la.tyre_life), H.km, P.age(la.tyre_laps, la.tyre_km), H.press, cell(la.pressure)), 14, COLOR_DIM } })
         end
@@ -26109,7 +26109,7 @@ function script.drawUI(exclusive)
   local h = size.y
   local s = math.min(math.max((h / 1080) ^ 0.3, 1), 1.3)
   Desktop.text.minPx = Desktop.text.min * s
-  if aim then TMP.gridAim(aim, w, h, s) end
+  if aim then TMP.gridAim(aim, w, h, s * 0.8) end
   local cellW, fixedW = {}, 0
   for i, c in ipairs(PANEL_CELLS) do
     if c.widest then
