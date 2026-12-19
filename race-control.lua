@@ -411,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V435 - 2026.12.19'
+local RC_VERSION = 'V436 - 2026.12.19'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4481,7 +4481,7 @@ do
     if type(s) ~= 'string' or #s < 24 or i32(s, 1) ~= 7 then return nil end
     local n = i32(s, 5)
     local extra = 17 + n * 20
-    if n < 2 or #s < extra + 4 + n * 72 or i32(s, extra) ~= n then return nil end
+    if n < 2 or #s < extra + 3 + n * 72 or i32(s, extra) ~= n then return nil end
     local P, W, Y = {}, {}, {}
     for i = 0, n - 1 do
       local o = 17 + i * 20
@@ -4493,12 +4493,20 @@ do
     end
     return { P = P, W = W, Y = Y }
   end
-  local function even(L)
+  local function even(L, open)
     local n = #L.P
     if n <= N then return L end
-    local P, W, Y = {}, {}, {}
+    local D = { 0 }
+    for i = 2, n do
+      local a, b = L.P[i - 1], L.P[i]
+      D[i] = D[i - 1] + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    end
+    local len = D[n]
+    if not open then len = len + math.sqrt((L.P[1][1] - L.P[n][1]) ^ 2 + (L.P[1][2] - L.P[n][2]) ^ 2) end
+    local P, W, Y, k = {}, {}, {}, 1
     for i = 0, N - 1 do
-      local k = math.floor(i * n / N) + 1
+      local d = len * i / (open and N - 1 or N)
+      while k < n and D[k + 1] <= d do k = k + 1 end
       P[i + 1], W[i + 1], Y[i + 1] = L.P[k], L.W[k], L.Y and L.Y[k] or 0
     end
     return { P = P, W = W, Y = Y }
@@ -4525,8 +4533,12 @@ do
   function TrackMap.lines()
     if TrackMap.got then return TrackMap.got end
     if TrackMap.got == nil then
-      local fast, pit = aiOf(fileOf('fast_lane.ai')), aiOf(fileOf('pit_lane.ai'))
-      fast = fast and even(fast) or sdkLine()
+      local fast, pit = sdkLine(), aiOf(fileOf('pit_lane.ai'))
+      if not fast then
+        fast = aiOf(fileOf('fast_lane.ai'))
+        fast = fast and even(fast)
+      end
+      pit = pit and even(pit, true)
       TrackMap.got = fast and { fast = fast, pit = pit, src = 'ai' } or false
       if TrackMap.got then TrackMap.tell() end
       if TrackMap.got then return TrackMap.got end
@@ -4536,6 +4548,7 @@ do
     return nil
   end
   function TrackMap.tick(car)
+    if TrackMap.got == nil then TrackMap.lines() end
     if TrackMap.got ~= false or not car or not car.position then return end
     local o = TrackMap.own
     if car.isInPitlane then
@@ -4592,7 +4605,7 @@ do
     local key = RecordSync.base.trackKey()
     local body = 'RC1|' .. L.src .. '\nF|' .. textOf(L.fast) .. (L.pit and ('\nP|' .. textOf(L.pit)) or '')
     local url = string.format('%s/v1/track/ai?track=%s&server=%s:%s', config.baseUrl, key, tostring(ac.getServerIP() or ''), tostring(ac.getServerPortTCP() or ''))
-    WebQueue.request('POST', url, { ['Content-Type'] = 'text/plain' }, body, function() end, true)
+    WebQueue.request('POST', url, { ['Content-Type'] = 'text/plain' }, body, function() end)
   end
   function TrackMap.lineOf(key)
     key = tostring(key or '')
