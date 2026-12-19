@@ -411,7 +411,7 @@ KEY_RULES = {
   },
 }
 KEY_NUMBERED = { ['cutZones'] = true }
-local RC_VERSION = 'V434 - 2026.12.19'
+local RC_VERSION = 'V435 - 2026.12.19'
 local TEXTS = {
   rc = {
     baseOff = 'Base offline', chatSeen = 'Chat seen', damageBeyond = 'Damage beyond safety limit',
@@ -4463,6 +4463,151 @@ do
     end
   end
 end
+TrackMap = { got = nil, own = { fast = nil, pit = nil, buf = nil, hadPit = false }, other = {}, told = nil }
+do
+  local N = 360
+  local WIDTH = 6
+  local function u32(s, i) local a, b, c, d = s:byte(i, i + 3) return a + b * 256 + c * 65536 + d * 16777216 end
+  local function i32(s, i) local v = u32(s, i) return v >= 2147483648 and v - 4294967296 or v end
+  local function f32(s, i)
+    local v = u32(s, i)
+    local sign = v >= 2147483648 and -1 or 1
+    local e, m = math.floor(v / 8388608) % 256, v % 8388608
+    if e == 0 then return sign * m * 2 ^ -149 end
+    if e == 255 then return 0 end
+    return sign * (1 + m / 8388608) * 2 ^ (e - 127)
+  end
+  local function aiOf(s)
+    if type(s) ~= 'string' or #s < 24 or i32(s, 1) ~= 7 then return nil end
+    local n = i32(s, 5)
+    local extra = 17 + n * 20
+    if n < 2 or #s < extra + 4 + n * 72 or i32(s, extra) ~= n then return nil end
+    local P, W, Y = {}, {}, {}
+    for i = 0, n - 1 do
+      local o = 17 + i * 20
+      P[i + 1] = { f32(s, o), f32(s, o + 8) }
+      Y[i + 1] = f32(s, o + 4)
+      local e = extra + 4 + i * 72
+      local l, r = f32(s, e + 20), f32(s, e + 24)
+      W[i + 1] = { l > 0 and l or WIDTH, r > 0 and r or WIDTH }
+    end
+    return { P = P, W = W, Y = Y }
+  end
+  local function even(L)
+    local n = #L.P
+    if n <= N then return L end
+    local P, W, Y = {}, {}, {}
+    for i = 0, N - 1 do
+      local k = math.floor(i * n / N) + 1
+      P[i + 1], W[i + 1], Y[i + 1] = L.P[k], L.W[k], L.Y and L.Y[k] or 0
+    end
+    return { P = P, W = W, Y = Y }
+  end
+  local function sdkLine()
+    if not ac.hasTrackSpline or not ac.hasTrackSpline() then return nil end
+    local P, W, Y = {}, {}, {}
+    for i = 0, N - 1 do
+      local okP, q = pcall(ac.trackProgressToWorldCoordinate, i / N)
+      local okW, sd = pcall(ac.getTrackAISplineSides, i / N)
+      if not okP or not q then return nil end
+      P[i + 1] = { q.x, q.z }
+      W[i + 1] = okW and sd and { sd.x, sd.y } or { WIDTH, WIDTH }
+      Y[i + 1] = q.y
+    end
+    return { P = P, W = W, Y = Y }
+  end
+  local function fileOf(name)
+    local okF, dir = pcall(ac.getFolder, ac.FolderID.CurrentTrackLayout)
+    if not okF or not dir or dir == '' then return nil end
+    local ok, s = pcall(io.load, dir .. '/ai/' .. name)
+    return ok and s or nil
+  end
+  function TrackMap.lines()
+    if TrackMap.got then return TrackMap.got end
+    if TrackMap.got == nil then
+      local fast, pit = aiOf(fileOf('fast_lane.ai')), aiOf(fileOf('pit_lane.ai'))
+      fast = fast and even(fast) or sdkLine()
+      TrackMap.got = fast and { fast = fast, pit = pit, src = 'ai' } or false
+      if TrackMap.got then TrackMap.tell() end
+      if TrackMap.got then return TrackMap.got end
+    end
+    local o = TrackMap.own
+    if o.fast then return { fast = o.fast, pit = o.pit, src = 'own' } end
+    return nil
+  end
+  function TrackMap.tick(car)
+    if TrackMap.got ~= false or not car or not car.position then return end
+    local o = TrackMap.own
+    if car.isInPitlane then
+      o.hadPit = true
+      o.buf = o.buf or {}
+      if #o.buf < 4000 then o.buf[#o.buf + 1] = { car.position.x, car.position.z } end
+    elseif o.buf then
+      if #o.buf >= 10 and not o.pit then
+        local W = {}
+        for i = 1, #o.buf do W[i] = { WIDTH, WIDTH } end
+        o.pit = { P = o.buf, W = W }
+        if o.fast then TrackMap.told = nil; TrackMap.tell() end
+      end
+      o.buf = nil
+    end
+  end
+  function TrackMap.lap(xs, zs, n)
+    local o = TrackMap.own
+    local had = o.hadPit
+    o.hadPit = false
+    if TrackMap.got ~= false or o.fast or had or not xs or n < 10 then return end
+    local P, W, Y = {}, {}, {}
+    for i = 1, n do P[i], W[i], Y[i] = { xs[i] / 100, zs[i] / 100 }, { WIDTH, WIDTH }, 0 end
+    o.fast = even({ P = P, W = W, Y = Y })
+    TrackMap.tell()
+  end
+  local function textOf(L)
+    local out = {}
+    for i = 1, #L.P do
+      local p, w = L.P[i], L.W[i] or { WIDTH, WIDTH }
+      out[i] = string.format('%d,%d,%d,%d', math.floor(p[1] * 10 + 0.5), math.floor(p[2] * 10 + 0.5), math.floor(w[1] * 10 + 0.5), math.floor(w[2] * 10 + 0.5))
+    end
+    return table.concat(out, ';')
+  end
+  local function linesOf(text)
+    local src = tostring(text or ''):match('^RC1|(%w+)')
+    if not src then return nil end
+    local function line(tag)
+      local body = text:match('\n' .. tag .. '|([^\n]*)')
+      if not body or body == '' then return nil end
+      local P, W, Y = {}, {}, {}
+      for x, z, l, r in body:gmatch('(%-?%d+),(%-?%d+),(%d+),(%d+)') do
+        P[#P + 1], W[#W + 1], Y[#Y + 1] = { tonumber(x) / 10, tonumber(z) / 10 }, { tonumber(l) / 10, tonumber(r) / 10 }, 0
+      end
+      return #P >= 2 and { P = P, W = W, Y = Y } or nil
+    end
+    local fast = line('F')
+    return fast and { fast = fast, pit = line('P'), src = src } or nil
+  end
+  function TrackMap.tell()
+    local L = TrackMap.lines and (TrackMap.got or (TrackMap.own.fast and { fast = TrackMap.own.fast, pit = TrackMap.own.pit, src = 'own' }))
+    if not L or TrackMap.told or config.baseUrl == '' then return end
+    TrackMap.told = true
+    local key = RecordSync.base.trackKey()
+    local body = 'RC1|' .. L.src .. '\nF|' .. textOf(L.fast) .. (L.pit and ('\nP|' .. textOf(L.pit)) or '')
+    local url = string.format('%s/v1/track/ai?track=%s&server=%s:%s', config.baseUrl, key, tostring(ac.getServerIP() or ''), tostring(ac.getServerPortTCP() or ''))
+    WebQueue.request('POST', url, { ['Content-Type'] = 'text/plain' }, body, function() end, true)
+  end
+  function TrackMap.lineOf(key)
+    key = tostring(key or '')
+    if key == '' then return nil end
+    if key == RecordSync.base.trackKey() then return TrackMap.lines() end
+    local o = TrackMap.other[key]
+    if o ~= nil then return o or nil end
+    TrackMap.other[key] = false
+    if config.baseUrl == '' then return nil end
+    WebQueue.request('GET', config.baseUrl .. '/v1/track/ai?track=' .. key, nil, nil, function(err, res)
+      if not err and res and tonumber(res.status) == 200 then TrackMap.other[key] = linesOf(res.body) or false end
+    end)
+    return nil
+  end
+end
 local function onDriverSwapMessage(message)
   local low = message:lower()
   local A = DICT.acsm
@@ -5238,6 +5383,7 @@ do
   function LapTrace.tick(car)
     if not car or state.ui.clock < LapTrace.nextT then return end
     LapTrace.nextT = state.ui.clock + config.persist.seconds
+    TrackMap.tick(car)
     if not LapTrace.cols then fresh() end
     local kmh = tonumber(car.speedKmh) or 0
     if kmh > MAX_KMH then return end
@@ -5301,6 +5447,7 @@ do
     if cols.time[1] > 3000 or cols.time[n] < lapMs - 3000 or (len > 0 and (cols.dist[1] > len * 0.2 or cols.dist[n] < len * 0.5)) then
       return nil
     end
+    TrackMap.lap(cols.x, cols.z, n)
     local out = { string.char(1) }
     local dtMs = math.floor(config.persist.seconds * 1000 + 0.5)
     varint(out, n)
@@ -16251,10 +16398,11 @@ local drawRaceScreens = (function()
     end
     return S[#S][2], S[#S][3], S[#S][4]
   end
-  function Radar.sides(Q, W)
+  function Radar.sides(Q, W, open)
     local N, L, R = #Q, {}, {}
     for i = 1, N do
       local a, b = Q[(i - 2) % N + 1], Q[i % N + 1]
+      if open then a, b = Q[math.max(i - 1, 1)], Q[math.min(i + 1, N)] end
       local dx, dz = b[1] - a[1], b[2] - a[2]
       local len = math.sqrt(dx * dx + dz * dz) + 1e-9
       local nx, nz = -dz / len, dx / len
@@ -16264,19 +16412,11 @@ local drawRaceScreens = (function()
     return L, R
   end
   function Radar.geometry()
-    if Radar.geo ~= nil then return Radar.geo or nil end
-    Radar.geo = false
-    if not ac.hasTrackSpline or not ac.hasTrackSpline() then return nil end
-    local N = 360
-    local P, W, Y = {}, {}, {}
-    for i = 0, N - 1 do
-      local okP, q = pcall(ac.trackProgressToWorldCoordinate, i / N)
-      local okW, sd = pcall(ac.getTrackAISplineSides, i / N)
-      if not okP or not q then return nil end
-      P[i + 1] = { q.x, q.z }
-      W[i + 1] = okW and sd and { sd.x, sd.y } or { 6, 6 }
-      Y[i + 1] = q.y
-    end
+    if Radar.geo then return Radar.geo end
+    local G = TrackMap.lines()
+    if not G then return nil end
+    local P, W, Y = G.fast.P, G.fast.W, G.fast.Y
+    local N = #P
     Radar.line = { P = P, Y = Y, W = W }
     local hd = {}
     for i = 1, N do local a, b = P[i], P[i % N + 1]; hd[i] = math.atan2(b[2] - a[2], b[1] - a[1]) end
@@ -16289,12 +16429,13 @@ local drawRaceScreens = (function()
     end
     local A, B = P[bi], P[(bi + best - 1) % N + 1]
     local rot = math.pi / 2 - math.atan2(B[2] - A[2], B[1] - A[1])
-    local function turned(r)
+    local function turnedOf(list, r)
       local c, s = math.cos(r), math.sin(r)
       local Q = {}
-      for i = 1, N do Q[i] = { P[i][1] * c - P[i][2] * s, P[i][1] * s + P[i][2] * c } end
+      for i = 1, #list do Q[i] = { list[i][1] * c - list[i][2] * s, list[i][1] * s + list[i][2] * c } end
       return Q
     end
+    local function turned(r) return turnedOf(P, r) end
     local Q = turned(rot)
     local sx, rx, ns, nr = 0, 0, 0, 0
     for i = 1, N do
@@ -16311,7 +16452,13 @@ local drawRaceScreens = (function()
       Q[i][1], Q[i][2] = Q[i][1] - cx, Q[i][2] - cz
     end
     local L, R = Radar.sides(Q, W)
-    Radar.geo = { Q = Q, L = L, R = R }
+    local PL, PR
+    if G.pit and #G.pit.P >= 2 then
+      local PQ = turnedOf(G.pit.P, rot)
+      for i = 1, #PQ do PQ[i][1], PQ[i][2] = PQ[i][1] - cx, PQ[i][2] - cz end
+      PL, PR = Radar.sides(PQ, G.pit.W, true)
+    end
+    Radar.geo = { Q = Q, L = L, R = R, PL = PL, PR = PR }
     return Radar.geo
   end
   local OKTA_PCT = { [0] = { 0, 0 }, { 1, 12 }, { 13, 25 }, { 26, 38 }, { 39, 50 }, { 51, 62 }, { 63, 75 }, { 76, 99 }, { 100, 100 } }
@@ -16796,6 +16943,10 @@ float4 main(PS_IN pin) {
       for _, list in ipairs(lines) do
         for i = 1, #list do ui.pathLineTo(sp(list[i])) end
         ui.pathStroke(rgbm(1, 1, 1, 1), true, (zoom == 'track' and 1.2 or 1.6) * s)
+      end
+      for _, list in ipairs(geo.PL and { geo.PL, geo.PR } or {}) do
+        for i = 1, #list do ui.pathLineTo(sp(list[i])) end
+        ui.pathStroke(rgbm(0.6, 0.6, 0.6, 1), false, 1 * s)
       end
     else
       drawText(TEXTS.scrRadarNoTrack, FONT_MONO, 9 * s, TMP.a:set(a.x + 8 * s, a.y + 8 * s), COLOR_OFF)
@@ -18256,11 +18407,14 @@ float4 main(PS_IN pin) {
         local k = math.min((mw - 16) / math.max(x1 - x0, 1), (ch - 16) / math.max(z1 - z0, 1))
         local ox, oz = cw - mw + (mw - (x1 - x0) * k) / 2, (ch - (z1 - z0) * k) / 2
         local la = A.lap
-        if la and tostring(la.idx_track or '') == RecordSync.base.trackKey() and Radar.geometry() and Radar.line and Radar.line.W then
-          local Ls, Rs = Radar.sides(Radar.line.P, Radar.line.W)
-          for _, side in ipairs({ Ls, Rs }) do
+        local G = la and TrackMap.lineOf(la.idx_track)
+        if G then
+          local Ls, Rs = Radar.sides(G.fast.P, G.fast.W)
+          local PLs, PRs
+          if G.pit and #G.pit.P >= 2 then PLs, PRs = Radar.sides(G.pit.P, G.pit.W, true) end
+          for q, side in ipairs({ Ls, Rs, PLs, PRs }) do
             for j = 1, #side do ui.pathLineTo(pt:set(ox + (side[j][1] * 100 - x0) * k, oz + (side[j][2] * 100 - z0) * k)) end
-            ui.pathStroke(COLOR_DIM, true, 1.2)
+            ui.pathStroke(COLOR_DIM, q <= 2, 1.2)
           end
         end
         for _, e in ipairs(B and { { B, COLOR_B }, { A, COLOR_A } } or { { A, COLOR_TITLE } }) do
